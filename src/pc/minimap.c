@@ -25,6 +25,14 @@ int minimap_active(float *marioX, float *marioY, float *marioZ,
     extern unsigned int g_menuTouchModeFrame;
     if (gMarioState == NULL || gCurrentArea == NULL || gCurrLevelNum <= 0) return 0;
     if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) return 0; // title/file select
+    if (gPauseScreenMode != 0) return 0; // pause menu: hide
+    // Cutscene: hide, kecuali dialog/event (baca dialog/sign, nunggu dialog).
+    // Selain itu cuma pas Mario bisa digerakin (action bukan grup cutscene).
+    if ((gMarioState->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE
+        && gMarioState->action != ACT_READING_NPC_DIALOG
+        && gMarioState->action != ACT_READING_AUTOMATIC_DIALOG
+        && gMarioState->action != ACT_WAITING_FOR_DIALOG
+        && gMarioState->action != ACT_READING_SIGN) return 0;
     *marioX = gMarioState->pos[0];
     *marioY = gMarioState->pos[1];
     *marioZ = gMarioState->pos[2];
