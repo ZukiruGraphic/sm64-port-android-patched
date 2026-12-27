@@ -3449,6 +3449,10 @@ void update_camera(struct Camera *c) {
                 f32 _dz = c->pos[2] - sMarioCamState->pos[2];
                 f32 _horiz = sqrtf(_dx * _dx + _dz * _dz);
                 if (_horiz < 150.0f) {
+                    // Simpen posisi awal: fokus nanti ikut geser sebesar geseran
+                    // kamera, biar arah pandang/rotasi gak ketarik ke bawah pas
+                    // mau lihat ke atas (kamera naik sejajar, bukan miring).
+                    Vec3f _posBefore; vec3f_copy(_posBefore, c->pos);
                     f32 _liftY = sMarioCamState->pos[1] + 235.0f
                                - (_horiz > 80.0f ? (_horiz - 80.0f) * 1.1f : 0.0f);
                     if (c->pos[1] < _liftY) c->pos[1] = _liftY;
@@ -3468,6 +3472,11 @@ void update_camera(struct Camera *c) {
                         && _ce2 - 35.0f > sMarioCamState->pos[1] + 175.0f)
                         c->pos[1] = _ce2 - 35.0f;
                     gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
+                    // Fokus ikut geser persis sebesar kamera: rotasi/pitch yang
+                    // user drag tetap sama, Mario turun di frame, langit kelihatan.
+                    c->focus[0] += c->pos[0] - _posBefore[0];
+                    c->focus[1] += c->pos[1] - _posBefore[1];
+                    c->focus[2] += c->pos[2] - _posBefore[2];
                 }
             }
             vec3f_copy(gLakituState.pos, c->pos);
