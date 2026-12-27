@@ -132,6 +132,10 @@ bool imgui_wants_capture() {
 }
 
 void imgui_menu_toggle() { g_imgui_visible = !g_imgui_visible; }
+void imgui_show_toast(const char *text) {
+    snprintf(sToast, sizeof(sToast), "%s", text);
+    sToastTimer = 3.0f;
+}
 bool imgui_menu_is_visible() { return g_imgui_visible; }
 
 void imgui_menu_frame() {

@@ -2630,6 +2630,28 @@ static s32 check_for_instant_quicksand(struct MarioState *m) {
 
 int gSkipIntroCutscene = 0; // 1 = Intro di-skip! Peach langsung delete, Lakitu langsung pergi (case 3)!
 s32 mario_execute_cutscene_action(struct MarioState *m) {
+    // State buat tap-skip cutscene di touchscreen: skippable kecuali
+    // kematian/pintu/warp (sama kayak pengecualian skip START di bawah),
+    // dialog di-skip pake A, bukan START.
+    { extern int g_cutsceneTouchSkippable, g_cutsceneTouchDialog;
+      extern unsigned int g_cutsceneTouchFrame;
+      extern unsigned int gGlobalTimer;
+      g_cutsceneTouchDialog = (m->action == ACT_READING_NPC_DIALOG
+          || m->action == ACT_READING_AUTOMATIC_DIALOG
+          || m->action == ACT_WAITING_FOR_DIALOG
+          || m->action == ACT_READING_SIGN);
+      g_cutsceneTouchSkippable = !(m->action == ACT_STANDING_DEATH
+          || m->action == ACT_QUICKSAND_DEATH || m->action == ACT_ELECTROCUTION
+          || m->action == ACT_SUFFOCATION || m->action == ACT_DEATH_ON_STOMACH
+          || m->action == ACT_DEATH_ON_BACK || m->action == ACT_EATEN_BY_BUBBA
+          || m->action == ACT_PULLING_DOOR || m->action == ACT_PUSHING_DOOR
+          || m->action == ACT_WARP_DOOR_SPAWN || m->action == ACT_EMERGE_FROM_PIPE
+          || m->action == ACT_SPAWN_SPIN_AIRBORNE || m->action == ACT_SPAWN_SPIN_LANDING
+          || m->action == ACT_EXIT_AIRBORNE || m->action == ACT_DEATH_EXIT
+          || m->action == ACT_FALLING_DEATH_EXIT || m->action == ACT_SPECIAL_EXIT_AIRBORNE
+          || m->action == ACT_SPECIAL_DEATH_EXIT || m->action == ACT_FALLING_EXIT_AIRBORNE
+          || m->action == ACT_SPAWN_NO_SPIN_AIRBORNE || m->action == ACT_SPAWN_NO_SPIN_LANDING);
+      g_cutsceneTouchFrame = gGlobalTimer; }
     // SKIP CUTSCENE pake START (tombol S di touchscreen)!
     // Cutscene SM64 realtime, jadi bisa di-skip: START -> langsung ACT_IDLE + kamera balik normal + dialog ilang!
     // Jangan skip yang kematian / pintu / warp / muncul dari pipa (biar gak softlock)!

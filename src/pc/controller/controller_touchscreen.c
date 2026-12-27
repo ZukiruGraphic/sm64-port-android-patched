@@ -16,6 +16,7 @@
 #include "controller_api.h"
 #include "controller_touchscreen.h"
 #include <stdlib.h>
+#include <math.h>
 #include "game/game_init.h"
 extern float configAnalogSens;
 
@@ -84,6 +85,21 @@ static float s_titleTouchStartX = 0.0f;
 static float s_titleTouchStartY = 0.0f;
 float g_titleHeadTouchX = 0.0f; // koordinat kursor menu, sama kayak klik
 float g_titleHeadTouchY = 0.0f;
+// ROMBAK HUD: virtual control dihapus, sisa gerak + kamera.
+// Gerak: 40% layar kiri, analog auto-center di titik jari pertama, TANPA
+// tampilan analog. Kamera: drag area kanan (di imgui_menu.cpp, tetap).
+static int s_moveFinger = 0;
+static float s_moveOriginX = 0.0f, s_moveOriginY = 0.0f;
+static float s_moveCurX = 0.0f, s_moveCurY = 0.0f;
+// Tap pas cutscene = skip: tap pertama toast + arm, tap kedua skip beneran.
+int g_cutsceneTouchSkippable = 0; // di-refresh mario_execute_cutscene_action
+int g_cutsceneTouchDialog = 0;
+u32 g_cutsceneTouchFrame = 0;
+static u32 s_skipArmUntil = 0;
+static int s_skipButtonPulse = 0;
+static int s_tapFinger = 0;
+static float s_tapStartX = 0.0f, s_tapStartY = 0.0f;
+static u32 s_tapStartFrame = 0;
 static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
     *x = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
     *y = 120.0f - CORRECT_TOUCH_Y(event->y) / 4.0f;
@@ -136,28 +152,24 @@ void touch_down(struct TouchEvent* event) {
             return;
         }
     }
-    for(int i = 0; i < ControlElementsLength; i++) {
-        if (ControlElements[i].touchID == 0) {
-            pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
-            switch (ControlElements[i].type) {
-                case Joystick:
-                    if (TRIGGER_DETECT(JOYSTICK_SIZE)) {
-                        ControlElements[i].touchID = event->touchID;
-                        if (!g_editButtonMode) { ControlElements[i].joyX = CORRECT_TOUCH_X(event->x) - pos.x; ControlElements[i].joyY = CORRECT_TOUCH_Y(event->y) - pos.y; } // BLOCK: pas edit, jangan gerakin stick/kamera
-                    }
-                    break;
-                case Button:
-                    if (TRIGGER_DETECT(120)) {
-                        ControlElements[i].touchID = event->touchID;
-                    }
-                    break;
-            }
-        }
-    }
+    // Gameplay: catat kandidat tap (buat skip cutscene) + analog gerak kiri.
+    { extern int imgui_wants_capture(void);
+      if (!g_editButtonMode && !imgui_wants_capture()) {
+          s_tapFinger = event->touchID;
+          s_tapStartX = event->x;
+          s_tapStartY = event->y;
+          s_tapStartFrame = gGlobalTimer;
+          if (event->x < 0.4f && s_moveFinger == 0) {
+              s_moveFinger = event->touchID;
+              s_moveOriginX = CORRECT_TOUCH_X(event->x);
+              s_moveOriginY = CORRECT_TOUCH_Y(event->y);
+              s_moveCurX = s_moveOriginX;
+              s_moveCurY = s_moveOriginY;
+          }
+      } }
 }
 
 void touch_motion(struct TouchEvent* event) {
-    struct Position pos;
     if (event->touchID == s_menuTouchFinger) {
         float mx, my;
         menu_touch_pos(event, &mx, &my);
@@ -171,66 +183,18 @@ void touch_motion(struct TouchEvent* event) {
         }
         return; // jari klik menu, bukan slide tombol
     }
-    for(int i = 0; i < ControlElementsLength; i++) {
-        pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
-        if (ControlElements[i].touchID == event->touchID) {
-                if (g_editButtonMode) {
-                    int nx = snap_to_grid(CORRECT_TOUCH_X(event->x), SCREEN_WIDTH_API / 2, (int)g_gridSize);
-                    int ny = snap_to_grid(CORRECT_TOUCH_Y(event->y), SCREEN_HEIGHT_API / 2, (int)g_gridSize);
-                    int overlap = 0;
-                    for (int j = 0; j < ControlElementsLength; j++) {
-                        if (j == i) continue;
-                        struct Position op = hasCustom[j] ? customPos[j] : ControlElements[j].GetPos();
-                        int dx = nx - op.x;
-                        int dy = ny - op.y;
-                        if (dx*dx + dy*dy < 60*60) { overlap = 1; break; }
-                    }
-                    if (overlap) continue;
-                    /* debug_drag disabled */
-                    customPos[i].x = nx;
-                    { FILE *bf = fopen("/sdcard/Android/data/com.vdavid003.sm64port/files/user/btn_pos.txt", "w"); if (bf) { for (int k = 0; k < 13; k++) if (hasCustom[k]) fprintf(bf, "btn_pos_%d %d %d\n", k, customPos[k].x, customPos[k].y); fclose(bf); } }
-                    customPos[i].y = ny;
-                    hasCustom[i] = 1;
-                    continue;
-                }
-            pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
-                switch (ControlElements[i].type) {
-                    case Joystick:
-                        ; //workaround
-                        s32 x,y;
-                        x = CORRECT_TOUCH_X(event->x) - pos.x;
-                        y = CORRECT_TOUCH_Y(event->y) - pos.y;
-                        if (pos.x + JOYSTICK_SIZE/2 < CORRECT_TOUCH_X(event->x))
-                            x = JOYSTICK_SIZE/2;
-                        if (pos.x - JOYSTICK_SIZE/2 > CORRECT_TOUCH_X(event->x))
-                            x = -JOYSTICK_SIZE/2;
-                        if (pos.y + JOYSTICK_SIZE/2 < CORRECT_TOUCH_Y(event->y))
-                            y = JOYSTICK_SIZE/2;
-                        if (pos.y - JOYSTICK_SIZE/2 > CORRECT_TOUCH_Y(event->y))
-                            y = -JOYSTICK_SIZE/2;
-
-                        ControlElements[i].joyX = x;
-                        ControlElements[i].joyY = y;
-                        break;
-                    case Button:
-                        if (ControlElements[i].slideTouch && !TRIGGER_DETECT(120)) {
-                            ControlElements[i].slideTouch = 0;
-                            ControlElements[i].touchID = 0;
-                        }
-                        break;
-                }
-        }
-        else {
-            switch (ControlElements[i].type) {
-                case Joystick:
-                    break;
-                case Button:
-                    if (TRIGGER_DETECT(120)) {
-                        ControlElements[i].slideTouch = 1;
-                        ControlElements[i].touchID = event->touchID;
-                    }
-                    break;
-            }
+    if (event->touchID == s_moveFinger) {
+        float dx, dy, len;
+        s_moveCurX = CORRECT_TOUCH_X(event->x);
+        s_moveCurY = CORRECT_TOUCH_Y(event->y);
+        // Auto-center ngikut: jari keluar radius analog, center-nya geser
+        // ngikutin biar arah tetap kebaca tanpa mentok.
+        dx = s_moveCurX - s_moveOriginX;
+        dy = s_moveCurY - s_moveOriginY;
+        len = sqrtf(dx * dx + dy * dy);
+        if (len > 140.0f) {
+            s_moveOriginX = s_moveCurX - dx / len * 140.0f;
+            s_moveOriginY = s_moveCurY - dy / len * 140.0f;
         }
     }
 }
@@ -247,8 +211,7 @@ static void handle_touch_up(int i) {//seperated for when the layout changes
     }
 }
 
-void touch_up(struct TouchEvent* event) { /* debug_drag disabled */ if (g_editButtonMode) { extern void configfile_save(const char *); extern const char *configfile_name(void); configfile_save(configfile_name()); }
-    struct Position pos;
+void touch_up(struct TouchEvent* event) {
     if (event->touchID == s_menuTouchFinger) {
         if (s_menuTouchKind == 2) { // klik item pas jari diangkat
             menu_touch_pos(event, &g_menuTouchClickX, &g_menuTouchClickY);
@@ -275,9 +238,26 @@ void touch_up(struct TouchEvent* event) { /* debug_drag disabled */ if (g_editBu
         s_menuTouchKind = 0;
         return;
     }
-    for(int i = 0; i < ControlElementsLength; i++) {
-        if (ControlElements[i].touchID == event->touchID) {
-            handle_touch_up(i);
+    if (event->touchID == s_moveFinger) s_moveFinger = 0;
+    if (event->touchID == s_tapFinger) {
+        float dx = event->x - s_tapStartX;
+        float dy = event->y - s_tapStartY;
+        s_tapFinger = 0;
+        // Tap singkat (bukan drag gerak/kamera) pas cutscene yang bisa di-skip:
+        if (dx * dx + dy * dy < 0.03f * 0.03f
+            && gGlobalTimer - s_tapStartFrame <= 20
+            && g_cutsceneTouchSkippable
+            && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
+            if (gGlobalTimer <= s_skipArmUntil) {
+                // Tap kedua: skip beneran. Dialog = A (lanjut/tutup),
+                // cutscene lain = START (skip bawaan yang udah ada).
+                s_skipButtonPulse = g_cutsceneTouchDialog ? A_BUTTON : START_BUTTON;
+                s_skipArmUntil = 0;
+            } else {
+                extern void imgui_show_toast(const char *text);
+                imgui_show_toast("Tap lagi buat skip cutscene");
+                s_skipArmUntil = gGlobalTimer + 90; // ~3 detik
+            }
         }
     }
 }
@@ -348,50 +328,9 @@ static void shaolin_skin_reset_combine(void) {
 }
 
 void render_touch_controls(void) {
-    Mtx *mtx;
-
-    mtx = alloc_display_list(sizeof(*mtx));
-
-    if (mtx == NULL) {
-        return;
-    }
-
-    guOrtho(mtx, 0.0f, SCREEN_WIDTH, 0.0f, SCREEN_HEIGHT, -10.0f, 10.0f, 1.0f);
-    gSPPerspNormalize((Gfx *) (gDisplayListHead++), 0xFFFF);
-    gSPMatrix(gDisplayListHead++, VIRTUAL_TO_PHYSICAL(mtx), G_MTX_PROJECTION | G_MTX_LOAD | G_MTX_NOPUSH);
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_begin);
-
-    struct Position pos;
-    for (int i = 0; i < ControlElementsLength; i++) {
-        select_button_texture(0);
-        switch (ControlElements[i].type) {
-            case Joystick:
-                pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
-                DrawSprite(pos.x, pos.y, 3);
-                DrawSprite(pos.x + 4 + ControlElements[i].joyX, pos.y + 4 + ControlElements[i].joyY, 2);
-                break;
-            case Button: {
-                int pressed = ControlElements[i].touchID ? 1 : 0;
-                pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
-                select_button_texture(0);
-                gDPSetPrimColor(gDisplayListHead++, 0, 0, 255, 255, 255, 255);
-                DrawSprite(pos.x - 8, pos.y, 2);
-                if (pressed) {
-                    select_button_texture(1);
-                    shaolin_skin_set_prim(ControlElements[i].buttonID, ControlElements[i].zoomDir, 1);
-                    DrawSprite(pos.x - 8, pos.y, 2);
-                }
-                select_button_texture(0);
-                gDPSetPrimColor(gDisplayListHead++, 0, 0, 255, 255, 255, 255);
-                select_char_texture(ControlElements[i].character);
-                DrawSprite(pos.x, pos.y, 1);
-                shaolin_skin_reset_combine();
-                break;
-            }
-        }
-    }
-
-    gSPDisplayList(gDisplayListHead++, dl_hud_img_end);
+    // ROMBAK HUD: virtual control dihapus total, gak ada tampilan analog/
+    // tombol dulu. Gerak + kamera tetap jalan tanpa HUD.
+    return;
 }
 
 static void touchscreen_init(void) {
@@ -400,29 +339,27 @@ static void touchscreen_init(void) {
 
 static void touchscreen_read(OSContPad *pad) {
     extern int g_ZoomHold;
-    if (g_editButtonMode) { pad->button = 0; pad->stick_x = 0; pad->stick_y = 0; g_ZoomHold = 0; return; } // BLOCK ALL: tombol + stick + zoom + kamera, pas edit // Z+ / Z- dari virtual control, bukan DPad game, bukan Z_TRIG game
-    int zoomHeld = 0; // 0 = gak ada Z+ / Z- virtual yang dipencet, 1 = Z+ dipencet, -1 = Z- dipencet
-    for(int i = 0; i < ControlElementsLength; i++) {
-        switch (ControlElements[i].type) {
-            case Joystick:
-                if (ControlElements[i].joyX || ControlElements[i].joyY) {
-                    pad->stick_x = (int)((ControlElements[i].joyX + JOYSTICK_SIZE/2) * 255 / JOYSTICK_SIZE - 128) * configAnalogSens; if (pad->stick_x > 127) pad->stick_x = 127; if (pad->stick_x < -128) pad->stick_x = -128;
-                    pad->stick_y = (int)((-ControlElements[i].joyY + JOYSTICK_SIZE/2) * 255 / JOYSTICK_SIZE - 128) * configAnalogSens; if (pad->stick_y > 127) pad->stick_y = 127; if (pad->stick_y < -128) pad->stick_y = -128; //inverted for some reason
-                }
-                break;
-            case Button:
-                if (ControlElements[i].touchID) {
-                    pad->button |= ControlElements[i].buttonID; // Z+ / Z- buttonID = 0, jadi game gak ke-trigger, aman!
-                    if (ControlElements[i].zoomDir != 0) {
-                        zoomHeld = ControlElements[i].zoomDir; // Z+ = 1, Z- = -1, cuma set g_ZoomHold
-                    }
-                }
-                break;
+    g_ZoomHold = 0; // tombol zoom virtual udah dihapus
+    if (g_editButtonMode) { pad->button = 0; pad->stick_x = 0; pad->stick_y = 0; return; }
+    if (s_skipButtonPulse) {
+        pad->button |= s_skipButtonPulse;
+        s_skipButtonPulse = 0;
+    }
+    if (s_moveFinger != 0) {
+        float dx = s_moveCurX - s_moveOriginX;
+        float dy = s_moveCurY - s_moveOriginY;
+        float len = sqrtf(dx * dx + dy * dy);
+        if (len > 12.0f) { // deadzone kecil
+            float mag = (len - 12.0f) / (140.0f - 12.0f);
+            if (mag > 1.0f) mag = 1.0f;
+            pad->stick_x = (int)(dx / len * mag * 127.0f * configAnalogSens);
+            pad->stick_y = (int)(-dy / len * mag * 127.0f * configAnalogSens);
+            if (pad->stick_x > 127) pad->stick_x = 127;
+            if (pad->stick_x < -128) pad->stick_x = -128;
+            if (pad->stick_y > 127) pad->stick_y = 127;
+            if (pad->stick_y < -128) pad->stick_y = -128;
         }
     }
-    // Touchscreen jalan duluan, jadi selalu set g_ZoomHold = zoomHeld (0 = berhenti, biar gak nyangkut)
-    // ImGui jalan sesudah touchscreen, jadi kalo ImGui Z+ / Z- yang dipencet, ImGui bakal set lagi ke 1 / -1, aman!
-    g_ZoomHold = zoomHeld;
 }
 
 static u32 touchscreen_rawkey(void) { //dunno what this does but I'll skip it for now
