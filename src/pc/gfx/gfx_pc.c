@@ -89,6 +89,9 @@ struct TextureHashmapNode {
     uint32_t texture_id;
     uint8_t cms, cmt;
     bool linear_filter;
+    // font atlas (dialog/HUD): glyph IA4 kecil digabung satu texture
+    bool in_atlas;
+    float atlas_u, atlas_v, atlas_su, atlas_sv;
 };
 static struct {
     struct TextureHashmapNode *hashmap[HASHMAP_LEN];
@@ -326,6 +329,7 @@ static bool gfx_texture_cache_lookup(int tile, struct TextureHashmapNode **n, co
     (*node)->cms = 0;
     (*node)->cmt = 0;
     (*node)->linear_filter = false;
+    (*node)->in_atlas = false;
     (*node)->next = NULL;
     (*node)->texture_addr = orig_addr;
     (*node)->fmt = fmt;
@@ -601,6 +605,17 @@ static bool preload_texture(void *user, const char *path) {
 
 #endif // EXTERNAL_DATA
 
+static struct TextureHashmapNode *gfx_texture_cache_peek(const uint8_t *orig_addr, uint32_t fmt, uint32_t siz) {
+    size_t hash = ((uintptr_t)orig_addr >> HASH_SHIFT) & HASH_MASK;
+    struct TextureHashmapNode *node = gfx_texture_cache.hashmap[hash];
+    while (node != NULL && node - gfx_texture_cache.pool < gfx_texture_cache.pool_pos) {
+        if (node->texture_addr == orig_addr && node->fmt == fmt && node->siz == siz)
+            return node;
+        node = node->next;
+    }
+    return NULL;
+}
+
 static void import_texture(int tile) {
     uint8_t fmt = rdp.texture_tile.fmt;
     uint8_t siz = rdp.texture_tile.siz;
@@ -622,6 +637,47 @@ static void import_texture(int tile) {
     snprintf(texname, sizeof(texname), FS_TEXTUREDIR "/%s.png", (const char*)rdp.loaded_texture[tile].addr);
     load_texture(texname);
 #else
+    // Font atlas: glyph IA4 kecil (dialog 16x8, HUD) masuk satu texture 512x512.
+    // Tanpa ini tiap karakter dialog = ganti texture = flush = 1 draw call,
+    // dan di 60fps DL dirender 2x jadi ratusan draw call cuma buat teks.
+    if (tile == 0 && fmt == G_IM_FMT_IA && siz == G_IM_SIZ_4b &&
+        gfx_rapi->atlas_texture && gfx_rapi->upload_texture_sub) {
+        uint32_t w = rdp.texture_tile.line_size_bytes * 2;
+        uint32_t h = rdp.texture_tile.line_size_bytes ?
+            rdp.loaded_texture[tile].size_bytes / rdp.texture_tile.line_size_bytes : 0;
+        static int atlas_next_slot = 0;
+        const int slot_w = 20, slot_h = 12, cols = 512 / 20, rows = 512 / 12;
+        if (w > 0 && w <= 16 && h > 0 && h <= 8 && atlas_next_slot < cols * rows) {
+            uint8_t padded[20 * 12 * 4];
+            memset(padded, 0, sizeof(padded));
+            for (uint32_t i = 0; i < w * h; i++) {
+                uint8_t byte = rdp.loaded_texture[tile].addr[i / 2];
+                uint8_t part = (byte >> (4 - (i % 2) * 4)) & 0xf;
+                uint8_t intensity = part >> 1;
+                uint8_t alpha = part & 1;
+                uint32_t px = 2 + (i % w), py = 2 + (i / w);
+                uint8_t *dst = &padded[(py * slot_w + px) * 4];
+                dst[0] = dst[1] = dst[2] = SCALE_3_8(intensity);
+                dst[3] = alpha ? 255 : 0;
+            }
+            int slot = atlas_next_slot++;
+            int sx = (slot % cols) * slot_w, sy = (slot / cols) * slot_h;
+            struct TextureHashmapNode *node = rendering_state.textures[tile];
+            node->texture_id = gfx_rapi->atlas_texture();
+            node->in_atlas = true;
+            node->atlas_u = (sx + 2) / 512.0f;
+            node->atlas_v = (sy + 2) / 512.0f;
+            node->atlas_su = w / 512.0f;
+            node->atlas_sv = h / 512.0f;
+            gfx_rapi->select_texture(tile, node->texture_id);
+            gfx_rapi->upload_texture_sub(padded, sx, sy, slot_w, slot_h);
+            gfx_rapi->set_sampler_parameters(tile, false, rdp.texture_tile.cms, rdp.texture_tile.cmt);
+            node->cms = rdp.texture_tile.cms;
+            node->cmt = rdp.texture_tile.cmt;
+            node->linear_filter = false;
+            return;
+        }
+    }
     // the texture data is actual texture data
     int t0 = get_time();
     if (fmt == G_IM_FMT_RGBA) {
@@ -974,8 +1030,18 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
     for (int i = 0; i < 2; i++) {
         if (used_textures[i]) {
             if (rdp.textures_changed[i]) {
-                gfx_flush();
-                import_texture(i);
+                // glyph atlas berikutnya texture-nya sama: jangan flush,
+                // biar segitiga teks dialog numpuk jadi satu draw call
+                struct TextureHashmapNode *peek = (i == 0 && rdp.loaded_texture[i].addr) ?
+                    gfx_texture_cache_peek(rdp.loaded_texture[i].addr,
+                                           rdp.texture_tile.fmt, rdp.texture_tile.siz) : NULL;
+                if (peek && peek->in_atlas && rendering_state.textures[i] &&
+                    rendering_state.textures[i]->texture_id == peek->texture_id) {
+                    rendering_state.textures[i] = peek;
+                } else {
+                    gfx_flush();
+                    import_texture(i);
+                }
                 rdp.textures_changed[i] = false;
             }
             bool linear_filter = configFiltering && ((rdp.other_mode_h & (3U << G_MDSFT_TEXTFILT)) != G_TF_POINT);
@@ -1013,8 +1079,14 @@ static void gfx_sp_tri1(uint8_t vtx1_idx, uint8_t vtx2_idx, uint8_t vtx3_idx) {
                 u += 0.5f;
                 v += 0.5f;
             }
-            buf_vbo[buf_vbo_len++] = u / tex_width;
-            buf_vbo[buf_vbo_len++] = v / tex_height;
+            float uu = u / tex_width;
+            float vv = v / tex_height;
+            if (rendering_state.textures[0] && rendering_state.textures[0]->in_atlas) {
+                uu = rendering_state.textures[0]->atlas_u + uu * rendering_state.textures[0]->atlas_su;
+                vv = rendering_state.textures[0]->atlas_v + vv * rendering_state.textures[0]->atlas_sv;
+            }
+            buf_vbo[buf_vbo_len++] = uu;
+            buf_vbo[buf_vbo_len++] = vv;
         }
         
         if (use_fog) {

@@ -1,6 +1,9 @@
 #include <dirent.h>
 #include <sys/stat.h>
 #include <math.h>
+#include <stdlib.h>
+#include <string.h>
+#include <stdio.h>
 #ifdef RAPI_GL
 
 #include <stdint.h>
@@ -74,6 +77,8 @@ static struct GLTexture *tex_cache = NULL;
 
 static struct ShaderProgram *opengl_prg = NULL;
 static struct GLTexture *opengl_tex[2];
+static GLuint s_boundTexId[2] = {0, 0};
+static int s_boundTexValid[2] = {0, 0};
 static int opengl_curtex = 0;
 
 static uint32_t frame_count;
@@ -527,9 +532,40 @@ static GLuint gfx_opengl_new_texture(void) {
 static void gfx_opengl_select_texture(int tile, GLuint texture_id) {
      opengl_tex[tile] = tex_cache + texture_id;
      opengl_curtex = tile;
-     glActiveTexture(GL_TEXTURE0 + tile);
-     glBindTexture(GL_TEXTURE_2D, opengl_tex[tile]->gltex);
+     if (!s_boundTexValid[tile] || s_boundTexId[tile] != texture_id) {
+         glActiveTexture(GL_TEXTURE0 + tile);
+         glBindTexture(GL_TEXTURE_2D, opengl_tex[tile]->gltex);
+         s_boundTexId[tile] = texture_id;
+         s_boundTexValid[tile] = 1;
+     }
      gfx_opengl_set_texture_uniforms(opengl_prg, tile);
+}
+// Atlas 512x512 buat glyph font IA4 (dialog/HUD): semua karakter satu texture,
+// jadi teks dialog tidak flush draw call per karakter.
+static int s_atlasTexId = -1;
+static uint32_t gfx_opengl_atlas_texture(void) {
+    if (s_atlasTexId >= 0) return (uint32_t)s_atlasTexId;
+    uint32_t id = gfx_opengl_new_texture();
+    s_atlasTexId = (int)id;
+    glActiveTexture(GL_TEXTURE0);
+    glBindTexture(GL_TEXTURE_2D, tex_cache[id].gltex);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+    static uint8_t zero[512 * 512 * 4];
+    glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 512, 512, 0, GL_RGBA, GL_UNSIGNED_BYTE, zero);
+    tex_cache[id].size[0] = 512;
+    tex_cache[id].size[1] = 512;
+    s_boundTexValid[0] = 0;
+    return id;
+}
+static void gfx_opengl_upload_texture_sub(const uint8_t *rgba32_buf, int x, int y, int width, int height) {
+    if (s_atlasTexId < 0) return;
+    glActiveTexture(GL_TEXTURE0 + opengl_curtex);
+    glBindTexture(GL_TEXTURE_2D, tex_cache[s_atlasTexId].gltex);
+    glTexSubImage2D(GL_TEXTURE_2D, 0, x, y, width, height, GL_RGBA, GL_UNSIGNED_BYTE, rgba32_buf);
+    s_boundTexValid[opengl_curtex] = 0;
 }
 
 static void gfx_opengl_upload_texture(const uint8_t *rgba32_buf, int width, int height) {
@@ -671,6 +707,53 @@ char g_shaderNames[32][64] = {{0}};
 int g_shaderCount = 0;
 int g_shaderEnabled[32] = {0};
 int g_shaderActive = -1; // index shader yang aktif, -1 = off
+
+// ===== Post shader optimasi (2026-12-27) =====
+// - pass blur/prev cuma jalan kalo shader beneran make sampler-nya
+// - uniform/attrib location di-cache (dulu glGetUniformLocation tiap pass tiap frame)
+// - stack shader color-only (vignette/tonemap/HDR/bloom) di-fuse jadi 1 pass
+// - blur = dual-Kawase beneran di 1/8 resolusi, history rotasi handle (tanpa copy pass)
+// - tanpa shader + scale 100%: render langsung ke layar, tanpa FBO + blit
+static int s_shaderGen = 0;
+static int s_directScreen = 0;
+
+enum {
+    LOC_UTEX, LOC_ULOW, LOC_UBLUR, LOC_UPREV, LOC_UPREVLOW, LOC_UPREVLOW0, LOC_UPREVLOW1,
+    LOC_UPREVBLUR0, LOC_UPREVBLUR1, LOC_URES, LOC_UTEXEL, LOC_ULOWRES, LOC_ULOWTEXEL,
+    LOC_UBLURRES, LOC_UBLURTEXEL, LOC_UOFFSET, LOC_UBOOST, LOC_APOS, LOC_AUV, LOC_COUNT
+};
+static const char *s_locNames[LOC_COUNT] = {
+    "uTex", "uLowTex", "uBlurTex", "uPrevTex", "uPrevLowTex", "uPrevLowTex0", "uPrevLowTex1",
+    "uPrevBlurTex0", "uPrevBlurTex1", "uResolution", "uTexelSize", "uLowResolution", "uLowTexelSize",
+    "uBlurResolution", "uBlurTexelSize", "uOffset", "uBoost", "aPos", "aUV"
+};
+struct PostLoc { GLuint prog; int idx; GLint loc; };
+static struct PostLoc s_locCache[160];
+static int s_locCacheN = 0;
+static GLint post_loc(GLuint prog, int idx) {
+    for (int i = 0; i < s_locCacheN; i++)
+        if (s_locCache[i].prog == prog && s_locCache[i].idx == idx) return s_locCache[i].loc;
+    GLint loc = (idx >= LOC_APOS) ? glGetAttribLocation(prog, s_locNames[idx])
+                                  : glGetUniformLocation(prog, s_locNames[idx]);
+    if (s_locCacheN < 160) {
+        s_locCache[s_locCacheN].prog = prog;
+        s_locCache[s_locCacheN].idx = idx;
+        s_locCache[s_locCacheN].loc = loc;
+        s_locCacheN++;
+    }
+    return loc;
+}
+static void post_loc_clear(void) { s_locCacheN = 0; }
+
+static GLuint s_fusedProg = 0;
+static int s_fusedGen = -1;
+static unsigned int s_fusedMask = 0;
+static int s_fusedOk = 0;
+static void post_fused_invalidate(void) {
+    if (s_fusedProg) { glDeleteProgram(s_fusedProg); s_fusedProg = 0; }
+    s_fusedGen = -1; s_fusedOk = 0;
+}
+
 void post_shader_scan(void);
 void post_shader_reload(void);
 extern const char *sys_exe_path(void);
@@ -733,6 +816,7 @@ void post_shader_scan(void) {
     if (g_shaderActive >= g_shaderCount) g_shaderActive = g_shaderCount - 1;
 }
 void post_shader_reload(void) {
+    s_shaderGen++; post_loc_clear(); post_fused_invalidate();
     g_postFsReady = 0; g_postFs[0] = 0;
     for (int i = 0; i < 32; i++) { g_shaderFs[i][0] = 0; if (g_shaderProg[i]) { glDeleteProgram(g_shaderProg[i]); g_shaderProg[i] = 0; } }
     post_shader_scan();
@@ -799,237 +883,558 @@ static void res_create_fbo(int w, int h) {
     glFramebufferRenderbuffer(GL_FRAMEBUFFER, GL_DEPTH_ATTACHMENT, GL_RENDERBUFFER, s_resDepth);
     glBindFramebuffer(GL_FRAMEBUFFER, 0); g_inResFBO = 0;
 }
+// ===== Post pipeline baru =====
+static GLuint s_passProg = 0;
+static GLuint s_blurProg = 0;
+static GLuint s_blurFBO[3] = {0, 0, 0}, s_blurTex[3] = {0, 0, 0};
+static GLuint s_blurTmpFBO = 0, s_blurTmpTex = 0;
+static int s_blurW = 0, s_blurH = 0, s_blurCur = 0;
+
+static const char *post_vs_src(void) {
+    return "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV;"
+           "void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }";
+}
+static GLuint post_compile(const char *fs, const char *what) {
+    const char *vs = post_vs_src();
+    GLuint v = glCreateShader(GL_VERTEX_SHADER);
+    glShaderSource(v, 1, &vs, NULL); glCompileShader(v);
+    GLuint f = glCreateShader(GL_FRAGMENT_SHADER);
+    glShaderSource(f, 1, &fs, NULL); glCompileShader(f);
+    GLint ok = 0; glGetShaderiv(f, GL_COMPILE_STATUS, &ok);
+    if (!ok) {
+        char log[1024]; glGetShaderInfoLog(f, sizeof(log), NULL, log);
+        printf("post shader %s COMPILE FAIL: %s\n", what, log);
+        glDeleteShader(v); glDeleteShader(f);
+        return 0;
+    }
+    GLuint prog = glCreateProgram();
+    glAttachShader(prog, v); glAttachShader(prog, f); glLinkProgram(prog);
+    glDeleteShader(v); glDeleteShader(f);
+    glGetProgramiv(prog, GL_LINK_STATUS, &ok);
+    if (!ok) {
+        char log[1024]; glGetProgramInfoLog(prog, sizeof(log), NULL, log);
+        printf("post shader %s LINK FAIL: %s\n", what, log);
+        glDeleteProgram(prog);
+        return 0;
+    }
+    return prog;
+}
+static void post_ensure_quad(void) {
+    if (!s_blitVBO) {
+        float quad[] = { -1,-1, 0,0,  1,-1, 1,0,  -1,1, 0,1,  1,1, 1,1 };
+        glGenBuffers(1, &s_blitVBO);
+        glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO);
+        glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
+    }
+}
+static void post_draw_quad(GLuint prog) {
+    post_ensure_quad();
+    glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO);
+    GLint aP = post_loc(prog, LOC_APOS), aU = post_loc(prog, LOC_AUV);
+    if (aP >= 0) { glEnableVertexAttribArray(aP); glVertexAttribPointer(aP, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); }
+    if (aU >= 0) { glEnableVertexAttribArray(aU); glVertexAttribPointer(aU, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); }
+    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
+    if (aP >= 0) glDisableVertexAttribArray(aP);
+    if (aU >= 0) glDisableVertexAttribArray(aU);
+}
+static int post_enabled_count(void) {
+    int n = 0;
+    for (int i = 0; i < g_shaderCount; i++) if (g_shaderEnabled[i] && g_shaderFs[i][0]) n++;
+    return n;
+}
+// kebutuhan sampler, di-cache per generasi + mask enabled (dulu scan O(n^2) tiap frame)
+static int s_needsGen = -1;
+static unsigned int s_needsMask = 0;
+static int s_needsLow = 0, s_needsPrev = 0, s_needsPrevLow = 0;
+static int line_has(const char *line, int len, const char *needle) {
+    int nl = (int)strlen(needle);
+    for (int i = 0; i + nl <= len; i++) if (strncmp(line + i, needle, nl) == 0) return 1;
+    return 0;
+}
+static void post_compute_needs(unsigned int mask) {
+    if (s_needsGen == s_shaderGen && s_needsMask == mask) return;
+    s_needsGen = s_shaderGen; s_needsMask = mask;
+    s_needsLow = s_needsPrev = s_needsPrevLow = 0;
+    for (int i = 0; i < g_shaderCount; i++) if (g_shaderEnabled[i] && g_shaderFs[i][0]) {
+        const char *pp = g_shaderFs[i];
+        while (*pp) {
+            const char *eol = strchr(pp, '\n');
+            if (!eol) eol = pp + strlen(pp);
+            int len = (int)(eol - pp);
+            const char *q = pp; while (q < eol && (*q == ' ' || *q == '\t')) q++;
+            int isDecl = (eol - q >= 7 && strncmp(q, "uniform", 7) == 0);
+            if (!isDecl) {
+                if (line_has(pp, len, "uLowTex") || line_has(pp, len, "uBlurTex")) s_needsLow = 1;
+                if (line_has(pp, len, "uPrevLowTex") || line_has(pp, len, "uPrevBlurTex")) s_needsPrevLow = 1;
+                // uPrevTex polos (bukan uPrevLowTex): cek kemunculan yg tidak diikuti "Low"/"Blur"
+                for (int k = 0; k + 8 <= len; k++) {
+                    if (strncmp(pp + k, "uPrevTex", 8) == 0) s_needsPrev = 1;
+                }
+            }
+            if (*eol == '\0') break;
+            pp = eol + 1;
+        }
+    }
+    if (s_needsPrevLow) s_needsLow = 1; // history butuh blur frame ini juga
+}
+// blur Kawase: 1/8 resolusi, 4 iterasi, radius gede (~64px di 1080p), alpha di-boost di pass akhir
+static void post_blur_ensure(int w, int h) {
+    if (s_blurFBO[0] && s_blurW == w && s_blurH == h) return;
+    for (int i = 0; i < 3; i++) {
+        if (s_blurFBO[i]) { glDeleteFramebuffers(1, &s_blurFBO[i]); glDeleteTextures(1, &s_blurTex[i]); s_blurFBO[i] = 0; s_blurTex[i] = 0; }
+    }
+    if (s_blurTmpFBO) { glDeleteFramebuffers(1, &s_blurTmpFBO); glDeleteTextures(1, &s_blurTmpTex); s_blurTmpFBO = 0; s_blurTmpTex = 0; }
+    s_blurW = w; s_blurH = h; s_blurCur = 0;
+    GLuint *fbos[4] = { &s_blurFBO[0], &s_blurFBO[1], &s_blurFBO[2], &s_blurTmpFBO };
+    GLuint *texs[4] = { &s_blurTex[0], &s_blurTex[1], &s_blurTex[2], &s_blurTmpTex };
+    for (int i = 0; i < 4; i++) {
+        glGenFramebuffers(1, fbos[i]); glGenTextures(1, texs[i]);
+        glBindTexture(GL_TEXTURE_2D, *texs[i]);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, w, h, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+        glBindFramebuffer(GL_FRAMEBUFFER, *fbos[i]);
+        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, *texs[i], 0);
+        glClearColor(0.0f, 0.0f, 0.0f, 0.0f);
+        glClear(GL_COLOR_BUFFER_BIT);
+    }
+}
+static void post_blur_run(void) {
+    int bw = s_resW / 8; if (bw < 1) bw = 1;
+    int bh = s_resH / 8; if (bh < 1) bh = 1;
+    post_blur_ensure(bw, bh);
+    if (!s_blurProg) {
+        s_blurProg = post_compile(
+            "precision mediump float; varying vec2 vUV;"
+            "uniform sampler2D uTex; uniform vec2 uOffset; uniform float uBoost;"
+            "void main(){"
+            " vec4 c = texture2D(uTex, vUV + uOffset);"
+            " c += texture2D(uTex, vUV - uOffset);"
+            " c += texture2D(uTex, vUV + vec2(uOffset.x, -uOffset.y));"
+            " c += texture2D(uTex, vUV + vec2(-uOffset.x, uOffset.y));"
+            " c *= 0.25;"
+            " if (uBoost > 0.5) { c.rgb *= 1.12; c.a = sqrt(clamp(c.a, 0.0, 1.0)); }"
+            " gl_FragColor = c; }", "blur");
+        if (!s_blurProg) return;
+    }
+    // rotasi history: cur baru, prev = frame lalu, prev1 = 2 frame lalu (tanpa copy pass)
+    s_blurCur = (s_blurCur + 1) % 3;
+    s_lowTex = s_blurTex[s_blurCur];
+    s_prevLowTex = s_blurTex[(s_blurCur + 2) % 3];
+    s_prevLowTex1 = s_blurTex[(s_blurCur + 1) % 3];
+    s_lowW = bw; s_lowH = bh;
+    static const float offs[4] = { 0.5f, 1.5f, 2.5f, 3.5f };
+    GLuint srcTex = s_resTex;
+    glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
+    glUseProgram(s_blurProg);
+    for (int i = 0; i < 4; i++) {
+        int toTmp = (i % 2 == 0);
+        glBindFramebuffer(GL_FRAMEBUFFER, toTmp ? s_blurTmpFBO : s_blurFBO[s_blurCur]);
+        glViewport(0, 0, bw, bh);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, srcTex);
+        GLint l;
+        if ((l = post_loc(s_blurProg, LOC_UTEX)) >= 0) glUniform1i(l, 0);
+        if ((l = post_loc(s_blurProg, LOC_UOFFSET)) >= 0)
+            glUniform2f(l, offs[i] / (float)bw, offs[i] / (float)bh);
+        if ((l = post_loc(s_blurProg, LOC_UBOOST)) >= 0) glUniform1f(l, i == 3 ? 1.0f : 0.0f);
+        post_draw_quad(s_blurProg);
+        srcTex = toTmp ? s_blurTmpTex : s_blurTex[s_blurCur];
+    }
+}
+static void post_bind_uniforms(GLuint prog, GLuint srcTex) {
+    GLint l;
+    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, srcTex);
+    if ((l = post_loc(prog, LOC_UTEX)) >= 0) glUniform1i(l, 0);
+    if ((l = post_loc(prog, LOC_ULOW)) >= 0) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, s_lowTex); glUniform1i(l, 1); }
+    if ((l = post_loc(prog, LOC_UBLUR)) >= 0) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, s_lowTex); glUniform1i(l, 1); }
+    if ((l = post_loc(prog, LOC_UPREV)) >= 0) { glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, s_prevTex); glUniform1i(l, 2); }
+    if ((l = post_loc(prog, LOC_UPREVLOW)) >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(l, 3); }
+    if ((l = post_loc(prog, LOC_UPREVLOW0)) >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(l, 3); }
+    if ((l = post_loc(prog, LOC_UPREVBLUR0)) >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(l, 3); }
+    if ((l = post_loc(prog, LOC_UPREVLOW1)) >= 0) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, s_prevLowTex1); glUniform1i(l, 4); }
+    if ((l = post_loc(prog, LOC_UPREVBLUR1)) >= 0) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, s_prevLowTex1); glUniform1i(l, 4); }
+    if ((l = post_loc(prog, LOC_URES)) >= 0) glUniform2f(l, (float)s_resW, (float)s_resH);
+    if ((l = post_loc(prog, LOC_UTEXEL)) >= 0) glUniform2f(l, s_resW ? 1.0f/(float)s_resW : 0.0f, s_resH ? 1.0f/(float)s_resH : 0.0f);
+    if ((l = post_loc(prog, LOC_ULOWRES)) >= 0) glUniform2f(l, (float)s_lowW, (float)s_lowH);
+    if ((l = post_loc(prog, LOC_ULOWTEXEL)) >= 0) glUniform2f(l, s_lowW ? 1.0f/(float)s_lowW : 0.0f, s_lowH ? 1.0f/(float)s_lowH : 0.0f);
+    if ((l = post_loc(prog, LOC_UBLURRES)) >= 0) glUniform2f(l, (float)s_lowW, (float)s_lowH);
+    if ((l = post_loc(prog, LOC_UBLURTEXEL)) >= 0) glUniform2f(l, s_lowW ? 1.0f/(float)s_lowW : 0.0f, s_lowH ? 1.0f/(float)s_lowH : 0.0f);
+    glActiveTexture(GL_TEXTURE0);
+}
+// ===== Fusion shader stack color-only jadi 1 pass =====
+static char *str_replace_all(const char *src, const char *from, const char *to) {
+    int fl = (int)strlen(from), tl = (int)strlen(to), count = 0;
+    const char *p = src;
+    while ((p = strstr(p, from)) != NULL) { count++; p += fl; }
+    char *out = malloc(strlen(src) + count * (tl - fl) + 1);
+    if (!out) return NULL;
+    char *w = out; p = src;
+    const char *hit;
+    while ((hit = strstr(p, from)) != NULL) {
+        memcpy(w, p, hit - p); w += hit - p;
+        memcpy(w, to, tl); w += tl;
+        p = hit + fl;
+    }
+    strcpy(w, p);
+    return out;
+}
+static int shader_fusable(const char *fs) {
+    if (!strstr(fs, "void main")) return 0;
+    if (strstr(fs, "return")) return 0; // early-out = tidak aman di-fuse
+    // semua sample uTex harus tepat di vUV (color-only)
+    const char *p = fs;
+    while ((p = strstr(p, "texture2D(uTex")) != NULL) {
+        const char *q = p + strlen("texture2D(uTex");
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != ',') return 0;
+        q++;
+        while (*q == ' ' || *q == '\t') q++;
+        if (strncmp(q, "vUV", 3) != 0) return 0;
+        q += 3;
+        while (*q == ' ' || *q == '\t') q++;
+        if (*q != ')') return 0;
+        p = q;
+    }
+    if (strstr(fs, "texture2D( uTex")) return 0;
+    // fungsi helper lain = risiko tabrakan nama
+    p = fs;
+    while (*p) {
+        const char *eol = strchr(p, '\n');
+        if (!eol) eol = p + strlen(p);
+        const char *q = p; while (q < eol && (*q == ' ' || *q == '\t')) q++;
+        static const char *types[] = { "vec2 ", "vec3 ", "vec4 ", "float ", "bool ", "int ", "void " };
+        for (int t = 0; t < 7; t++) {
+            int tl = (int)strlen(types[t]);
+            if (eol - q > tl && strncmp(q, types[t], tl) == 0) {
+                // deklarasi fungsi: ada '(' sebelum ';' dan bukan main
+                const char *paren = NULL, *semi = NULL, *eq = NULL, *brace = NULL;
+                for (const char *r = q; r < eol; r++) {
+                    if (*r == '(' && !paren) paren = r;
+                    if (*r == ';' && !semi) semi = r;
+                    if (*r == '=' && !eq) eq = r;
+                    if (*r == '{' && !brace) brace = r;
+                }
+                // definisi fungsi: '(' sebelum ';', tanpa '=' (itu deklarasi variabel),
+                // dan ada '{' di baris yg sama atau baris berakhir ')'
+                if (paren && (!semi || paren < semi) && !eq && brace && !strstr(q, "main")) return 0;
+            }
+        }
+        if (*eol == '\0') break;
+        p = eol + 1;
+    }
+    return 1;
+}
+static GLuint post_fused_program(int *enIdx, int enN, unsigned int mask) {
+    if (s_fusedGen == s_shaderGen && s_fusedMask == mask)
+        return s_fusedOk ? s_fusedProg : 0;
+    post_fused_invalidate();
+    s_fusedGen = s_shaderGen; s_fusedMask = mask; s_fusedOk = 0;
+    for (int i = 0; i < enN; i++)
+        if (!shader_fusable(g_shaderFs[enIdx[i]])) return 0;
+    size_t cap = 4096;
+    for (int i = 0; i < enN; i++) cap += strlen(g_shaderFs[enIdx[i]]) + 512;
+    char *out = malloc(cap);
+    if (!out) return 0;
+    out[0] = 0;
+    strcat(out, "precision mediump float;\nvarying vec2 vUV;\n");
+    // kumpulkan uniform unik
+    char uniforms[64][128]; int un = 0;
+    for (int i = 0; i < enN; i++) {
+        const char *p = g_shaderFs[enIdx[i]];
+        while (*p) {
+            const char *eol = strchr(p, '\n');
+            if (!eol) eol = p + strlen(p);
+            const char *q = p; while (q < eol && (*q == ' ' || *q == '\t')) q++;
+            if (eol - q > 8 && strncmp(q, "uniform ", 8) == 0 && un < 64) {
+                char line[128]; int len = (int)(eol - q); if (len > 127) len = 127;
+                memcpy(line, q, len); line[len] = 0;
+                // nama uniform = token terakhir sebelum ';'
+                char *semi = strchr(line, ';'); if (semi) *semi = 0;
+                char *sp = strrchr(line, ' ');
+                const char *name = sp ? sp + 1 : line;
+                int dup = 0;
+                for (int u = 0; u < un; u++) {
+                    char *us = strrchr(uniforms[u], ' ');
+                    if (us && strcmp(us + 1, name) == 0) dup = 1;
+                }
+                if (!dup) { snprintf(uniforms[un], 128, "%s", line); un++; }
+            }
+            if (*eol == '\0') break;
+            p = eol + 1;
+        }
+    }
+    for (int u = 0; u < un; u++) { strcat(out, uniforms[u]); strcat(out, ";\n"); }
+    // badan tiap shader jadi fungsi
+    for (int i = 0; i < enN; i++) {
+        char *body = malloc(strlen(g_shaderFs[enIdx[i]]) + 1);
+        if (!body) { free(out); return 0; }
+        strcpy(body, g_shaderFs[enIdx[i]]);
+        // buang baris precision/varying/uniform
+        char *clean = malloc(strlen(body) + 1); clean[0] = 0;
+        const char *p = body;
+        while (*p) {
+            const char *eol = strchr(p, '\n');
+            if (!eol) eol = p + strlen(p);
+            const char *q = p; while (q < eol && (*q == ' ' || *q == '\t')) q++;
+            int skip = (strncmp(q, "precision ", 10) == 0) ||
+                       (strncmp(q, "varying ", 8) == 0) ||
+                       (strncmp(q, "uniform ", 8) == 0);
+            if (!skip) { strncat(clean, p, eol - p); strcat(clean, "\n"); }
+            if (*eol == '\0') break;
+            p = eol + 1;
+        }
+        free(body); body = clean;
+        // rename const global biar tidak tabrakan antar shader
+        {
+            const char *p2 = body;
+            while ((p2 = strstr(p2, "const ")) != NULL) {
+                const char *q = p2 + 6;
+                while (*q == ' ') q++;
+                const char *sp = strchr(q, ' ');
+                if (!sp) break;
+                q = sp + 1; while (*q == ' ') q++;
+                const char *e = q;
+                while ((*e >= 'a' && *e <= 'z') || (*e >= 'A' && *e <= 'Z') || (*e >= '0' && *e <= '9') || *e == '_') e++;
+                if (e > q && e - q < 48) {
+                    char name[64], renamed[80];
+                    memcpy(name, q, e - q); name[e - q] = 0;
+                    snprintf(renamed, sizeof(renamed), "%s_%d", name, i);
+                    char *nb = str_replace_all(body, name, renamed);
+                    if (nb) { free(body); body = nb; }
+                }
+                break; // satu const per shader cukup untuk shader bawaan; compile-fail akan fallback
+            }
+        }
+        char hdr[96];
+        snprintf(hdr, sizeof(hdr), "vec4 shader_pass_%d(vec4 inColor) { vec4 outColor = inColor;", i);
+        char *nb;
+        nb = str_replace_all(body, "void main() {", hdr);
+        if (nb) { free(body); body = nb; }
+        if (!strstr(body, "shader_pass_")) {
+            nb = str_replace_all(body, "void main(){", hdr);
+            if (nb) { free(body); body = nb; }
+        }
+        if (!strstr(body, "shader_pass_")) {
+            nb = str_replace_all(body, "void main()", hdr);
+            if (nb) { free(body); body = nb; }
+        }
+        nb = str_replace_all(body, "texture2D(uTex, vUV)", "inColor");
+        if (nb) { free(body); body = nb; }
+        nb = str_replace_all(body, "texture2D(uTex,vUV)", "inColor");
+        if (nb) { free(body); body = nb; }
+        nb = str_replace_all(body, "gl_FragColor", "outColor");
+        if (nb) { free(body); body = nb; }
+        // return sebelum kurung tutup terakhir
+        char *last = strrchr(body, '}');
+        if (!last) { free(body); free(out); return 0; }
+        *last = 0;
+        strcat(out, body);
+        strcat(out, "\nreturn outColor;\n}\n");
+        free(body);
+    }
+    strcat(out, "void main(){ vec4 c = texture2D(uTex, vUV);");
+    for (int i = 0; i < enN; i++) {
+        char call[64]; snprintf(call, sizeof(call), " c = shader_pass_%d(c);", i);
+        strcat(out, call);
+    }
+    strcat(out, " gl_FragColor = c; }\n");
+    s_fusedProg = post_compile(out, "fused");
+    free(out);
+    s_fusedOk = s_fusedProg != 0;
+    if (s_fusedOk) printf("post shader fused: %d shader jadi 1 pass\n", enN);
+    return s_fusedOk ? s_fusedProg : 0;
+}
 static void res_blit(void) {
-    // SAVE state game - biar gak ngerusak frame berikutnya
-    GLint oldProg = 0, oldVBO = 0, oldTex = 0, oldFBO = 0;
-    GLint oldViewport[4] = {0,0,0,0};
+    GLint oldProg = 0, oldVBO = 0, oldTex = 0;
     GLboolean oldDepth = glIsEnabled(GL_DEPTH_TEST);
     GLboolean oldBlend = glIsEnabled(GL_BLEND);
     GLboolean oldScissor = glIsEnabled(GL_SCISSOR_TEST);
     glGetIntegerv(GL_CURRENT_PROGRAM, &oldProg);
     glGetIntegerv(GL_ARRAY_BUFFER_BINDING, &oldVBO);
     glGetIntegerv(GL_TEXTURE_BINDING_2D, &oldTex);
-    glGetIntegerv(GL_FRAMEBUFFER_BINDING, &oldFBO);
-    glGetIntegerv(GL_VIEWPORT, oldViewport);
-    if (!s_blitProg) {
-        const char *vs = "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }";
-const char *fs_default = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }"; const char *fs = (g_postFs[0] && strstr(g_postFs, "void main") != NULL) ? g_postFs : fs_default;
-        GLuint v = glCreateShader(GL_VERTEX_SHADER); glShaderSource(v, 1, &vs, NULL); glCompileShader(v);
-        GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, NULL); glCompileShader(f);
-        { GLint ok = 0; glGetShaderiv(f, GL_COMPILE_STATUS, &ok); if (!ok) { char log[1024]; glGetShaderInfoLog(f, sizeof(log), NULL, log); printf("post shader compile FAIL: %s\n", log); glDeleteShader(f); f = glCreateShader(GL_FRAGMENT_SHADER); const char *fs2 = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }"; glShaderSource(f, 1, &fs2, NULL); glCompileShader(f); } }
-        s_blitProg = glCreateProgram(); glAttachShader(s_blitProg, v); glAttachShader(s_blitProg, f); glLinkProgram(s_blitProg);
-        { GLint ok = 0; glGetProgramiv(s_blitProg, GL_LINK_STATUS, &ok); if (!ok) { char log[1024]; glGetProgramInfoLog(s_blitProg, sizeof(log), NULL, log); printf("post shader LINK FAIL: %s\n", log); glDeleteProgram(s_blitProg); glDeleteShader(v); glDeleteShader(f); GLuint v2 = glCreateShader(GL_VERTEX_SHADER); const char *vs2 = "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }"; glShaderSource(v2, 1, &vs2, NULL); glCompileShader(v2); GLuint f2 = glCreateShader(GL_FRAGMENT_SHADER); const char *fs3 = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }"; glShaderSource(f2, 1, &fs3, NULL); glCompileShader(f2); s_blitProg = glCreateProgram(); glAttachShader(s_blitProg, v2); glAttachShader(s_blitProg, f2); glLinkProgram(s_blitProg); } }
-        float quad[] = { -1,-1, 0,0,  1,-1, 1,0,  -1,1, 0,1,  1,1, 1,1 };
-        glGenBuffers(1, &s_blitVBO); glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(quad), quad, GL_STATIC_DRAW);
-        glBindBuffer(GL_ARRAY_BUFFER, oldVBO);
-    }
-    // FIX OFF: hitung dulu, kalo gak ada shader aktif, SKIP total LOWRES + PREV
-    // jangan hapus FBO, cuma skip kerjaannya - biar layar gak jebol kayak patch sebelumnya
-    int enN_early = 0; for (int i = 0; i < g_shaderCount; i++) if (g_shaderEnabled[i] && g_shaderFs[i][0]) enN_early++;
-    // FIX PERFORMA: cuma kerjain pass yang dibutuhin shader, skip deklarasi 'uniform ...;' biar gak ketipu template
-    int needsLow = 0, needsPrev = 0, needsPrevLow = 0;
-    for (int i = 0; i < g_shaderCount; i++) if (g_shaderEnabled[i] && g_shaderFs[i][0]) {
-        // scan per-baris, skip baris yang diawali 'uniform' (itu cuma deklarasi, bukan pemakaian)
-        const char *pp = g_shaderFs[i];
-        while (*pp) { const char *eol = strchr(pp, '\n'); if (!eol) eol = pp + strlen(pp);
-            int isDecl = 0; const char *q = pp; while (q < eol && (*q==' '||*q=='\t')) q++; if (eol-q>=7 && strncmp(q, "uniform", 7)==0) isDecl = 1;
-            if (!isDecl) { if (strstr(pp, "uLowTex") && pp < eol) { /* cek di baris ini aja */ char buf[1024]; int L = eol-pp; if (L>1023) L=1023; memcpy(buf, pp, L); buf[L]=0; if (strstr(buf, "uLowTex")) needsLow = 1; if (strstr(buf, "uPrevTex") && !strstr(buf, "uPrevLowTex")) needsPrev = 1; if (strstr(buf, "uPrevLowTex")) needsPrevLow = 1; } }
-            if (*eol=='\0') break; pp = eol+1; }
-    }
-    if (enN_early > 0) { // LOWRES + prevLow SELALU jalan kalo ada shader aktif, biar Bloom sendirian tetep dapet uLowTex/uPrevLowTex
-    // LOWRES: 6x3 di 1280x720 = slider 10 -> eff 0.5% (pow curve line 943), buat bloom enteng
-    {
-        int lw = (int)(s_winW * 0.005f); if (lw < 1) lw = 1;
-        int lh = (int)(s_winH * 0.005f); if (lh < 1) lh = 1;
-        if (!s_lowFBO || s_lowWinW != s_winW || s_lowWinH != s_winH || s_lowW != lw || s_lowH != lh) {
-            if (s_lowFBO) { glDeleteFramebuffers(1, &s_lowFBO); glDeleteTextures(1, &s_lowTex); s_lowFBO = 0; s_lowTex = 0; }
-            s_lowW = lw; s_lowH = lh; s_lowWinW = s_winW; s_lowWinH = s_winH;
-            glGenFramebuffers(1, &s_lowFBO); glGenTextures(1, &s_lowTex);
-            glBindTexture(GL_TEXTURE_2D, s_lowTex);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_lowW, s_lowH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-            glBindFramebuffer(GL_FRAMEBUFFER, s_lowFBO); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_lowTex, 0);
-            glBindFramebuffer(GL_FRAMEBUFFER, oldFBO);
+    glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
+
+    int enIdx[32]; int enN = 0; unsigned int mask = 0;
+    for (int i = 0; i < g_shaderCount; i++)
+        if (g_shaderEnabled[i] && g_shaderFs[i][0]) { enIdx[enN++] = i; mask |= (1u << i); }
+    post_compute_needs(mask);
+
+    if (enN > 0 && s_needsLow) post_blur_run();
+    if (enN > 0 && s_needsPrev) {
+        if (!s_prevFBO || s_prevW != s_resW || s_prevH != s_resH) {
+            if (s_prevFBO) { glDeleteFramebuffers(1, &s_prevFBO); glDeleteTextures(1, &s_prevTex); }
+            s_prevW = s_resW; s_prevH = s_resH;
+            glGenFramebuffers(1, &s_prevFBO); glGenTextures(1, &s_prevTex);
+            glBindTexture(GL_TEXTURE_2D, s_prevTex);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+            glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+            glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_prevW, s_prevH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+            glBindFramebuffer(GL_FRAMEBUFFER, s_prevFBO);
+            glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_prevTex, 0);
+            glClearColor(0, 0, 0, 1); glClear(GL_COLOR_BUFFER_BIT);
+            if (!s_prevProg)
+                s_prevProg = post_compile("precision mediump float; varying vec2 vUV; uniform sampler2D uTex;"
+                                          "void main(){ gl_FragColor = texture2D(uTex, vUV); }", "prev");
         }
-        // PREVLOW: copy low lama (frame sebelumnya) -> prevLow, SEBELUM low ditimpa frame baru
-        if (!s_prevLowFBO || s_lowW != 0) {
-            // bikin / recreate kalo ukuran low berubah
-            static int plW = 0, plH = 0;
-            if (!s_prevLowFBO || plW != s_lowW || plH != s_lowH) {
-                if (s_prevLowFBO) { glDeleteFramebuffers(1, &s_prevLowFBO); glDeleteTextures(1, &s_prevLowTex); s_prevLowFBO = 0; s_prevLowTex = 0; }
-                plW = s_lowW; plH = s_lowH;
-                glGenFramebuffers(1, &s_prevLowFBO); glGenTextures(1, &s_prevLowTex);
-                glBindTexture(GL_TEXTURE_2D, s_prevLowTex);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, plW, plH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-                glBindFramebuffer(GL_FRAMEBUFFER, s_prevLowFBO); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_prevLowTex, 0);
-                glBindFramebuffer(GL_FRAMEBUFFER, oldFBO);
-            }
-            // bikin prevLow1 (2 frame lalu) kalo belum ada, seukuran low
-            { static int pl1W = 0, pl1H = 0; if (!s_prevLowFBO1 || pl1W != s_lowW || pl1H != s_lowH) { if (s_prevLowFBO1) { glDeleteFramebuffers(1, &s_prevLowFBO1); glDeleteTextures(1, &s_prevLowTex1); s_prevLowFBO1 = 0; s_prevLowTex1 = 0; } pl1W = s_lowW; pl1H = s_lowH; glGenFramebuffers(1, &s_prevLowFBO1); glGenTextures(1, &s_prevLowTex1); glBindTexture(GL_TEXTURE_2D, s_prevLowTex1); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, pl1W, pl1H, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); glBindFramebuffer(GL_FRAMEBUFFER, s_prevLowFBO1); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_prevLowTex1, 0); glBindFramebuffer(GL_FRAMEBUFFER, oldFBO); }
-              // geser: prev0 (1 frame lalu) -> prev1 (2 frame lalu), SEBELUM prev0 ditimpa low baru
-              if (s_prevLowTex && s_lowProg) { GLint cf1 = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &cf1); glBindFramebuffer(GL_FRAMEBUFFER, s_prevLowFBO1); glViewport(0, 0, s_lowW, s_lowH); glUseProgram(s_lowProg); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(glGetUniformLocation(s_lowProg, "uTex"), 0); if (s_blitVBO) { glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); GLint pp1 = glGetAttribLocation(s_lowProg, "aPos"); GLint pu1 = glGetAttribLocation(s_lowProg, "aUV"); glEnableVertexAttribArray(pp1); glEnableVertexAttribArray(pu1); glVertexAttribPointer(pp1, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); glVertexAttribPointer(pu1, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glDisableVertexAttribArray(pp1); glDisableVertexAttribArray(pu1); } glBindFramebuffer(GL_FRAMEBUFFER, cf1); } }
-            // copy low lama -> prevLow pake s_lowProg (passthrough), kalo low udah pernah keisi
-            if (s_lowTex && s_lowProg) { GLint cf = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &cf); glBindFramebuffer(GL_FRAMEBUFFER, s_prevLowFBO); glViewport(0, 0, s_lowW, s_lowH); glUseProgram(s_lowProg); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_lowTex); glUniform1i(glGetUniformLocation(s_lowProg, "uTex"), 0); if (s_blitVBO) { glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); GLint pp2 = glGetAttribLocation(s_lowProg, "aPos"); GLint pu2 = glGetAttribLocation(s_lowProg, "aUV"); glEnableVertexAttribArray(pp2); glEnableVertexAttribArray(pu2); glVertexAttribPointer(pp2, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); glVertexAttribPointer(pu2, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glDisableVertexAttribArray(pp2); glDisableVertexAttribArray(pu2); } glBindFramebuffer(GL_FRAMEBUFFER, cf); }
-        }
-        // GLES2: downscale pake quad passthrough, bukan glBlitFramebuffer (cuma GLES3)
-        if (!s_lowProg) {
-            const char *lvs = "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }";
-            const char *lfs = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }";
-            GLuint lv = glCreateShader(GL_VERTEX_SHADER); glShaderSource(lv, 1, &lvs, NULL); glCompileShader(lv);
-            GLuint lf = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(lf, 1, &lfs, NULL); glCompileShader(lf);
-            s_lowProg = glCreateProgram(); glAttachShader(s_lowProg, lv); glAttachShader(s_lowProg, lf); glLinkProgram(s_lowProg);
-        }
-        { GLint curFBO = 0; glGetIntegerv(GL_FRAMEBUFFER_BINDING, &curFBO);
-          glBindFramebuffer(GL_FRAMEBUFFER, s_lowFBO); glViewport(0, 0, s_lowW, s_lowH);
-          glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
-          glUseProgram(s_lowProg); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_resTex);
-          glUniform1i(glGetUniformLocation(s_lowProg, "uTex"), 0);
-          if (s_blitVBO) { glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); GLint lp = glGetAttribLocation(s_lowProg, "aPos"); GLint lu = glGetAttribLocation(s_lowProg, "aUV"); glEnableVertexAttribArray(lp); glEnableVertexAttribArray(lu); glVertexAttribPointer(lp, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); glVertexAttribPointer(lu, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glDisableVertexAttribArray(lp); glDisableVertexAttribArray(lu); }
-          glBindFramebuffer(GL_FRAMEBUFFER, curFBO); }
     }
-    // PREV: frame sebelumnya buat motion blur / LCD persistence, seukuran s_resW/H
-    if (!s_prevFBO || s_prevW != s_resW || s_prevH != s_resH) {
-        if (s_prevFBO) { glDeleteFramebuffers(1, &s_prevFBO); glDeleteTextures(1, &s_prevTex); s_prevFBO = 0; s_prevTex = 0; }
-        s_prevW = s_resW; s_prevH = s_resH;
-        glGenFramebuffers(1, &s_prevFBO); glGenTextures(1, &s_prevTex);
-        glBindTexture(GL_TEXTURE_2D, s_prevTex);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
-        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_prevW, s_prevH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
-        glBindFramebuffer(GL_FRAMEBUFFER, s_prevFBO); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_prevTex, 0);
-        glBindFramebuffer(GL_FRAMEBUFFER, oldFBO);
-        if (!s_prevProg) { const char *pvs = "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }"; const char *pfs = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }"; GLuint pv = glCreateShader(GL_VERTEX_SHADER); glShaderSource(pv, 1, &pvs, NULL); glCompileShader(pv); GLuint pf = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(pf, 1, &pfs, NULL); glCompileShader(pf); s_prevProg = glCreateProgram(); glAttachShader(s_prevProg, pv); glAttachShader(s_prevProg, pf); glLinkProgram(s_prevProg); }
-    }
-    } // end if (enN_early > 0) - skip LOWRES + PREV kalo shader OFF
-    // MULTI-PASS: kumpulin index enabled sesuai urutan list (atas=belakang, bawah=depan)
-    int enIdx[32]; int enN = 0; for (int i = 0; i < g_shaderCount; i++) if (g_shaderEnabled[i] && g_shaderFs[i][0]) enIdx[enN++] = i;
+
     if (enN == 0) {
-        // gak ada shader aktif -> passthrough biasa (kode lama di bawah tetep jalan, pake fs_default)
+        if (!s_passProg)
+            s_passProg = post_compile("precision mediump float; varying vec2 vUV; uniform sampler2D uTex;"
+                                      "void main(){ gl_FragColor = texture2D(uTex, vUV); }", "passthrough");
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         glViewport(0, 0, s_winW, s_winH);
-        g_inResFBO = 0;
-    } else if (enN == 1) {
-        // 1 shader -> path lama (single)
-        snprintf(g_postFs, sizeof(g_postFs), "%s", g_shaderFs[enIdx[0]]);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, s_winW, s_winH);
-        g_inResFBO = 0;
+        glUseProgram(s_passProg);
+        post_bind_uniforms(s_passProg, s_resTex);
+        post_draw_quad(s_passProg);
     } else {
-        // >1 shader -> ping-pong: pass 0..N-2 ke temp FBO, pass terakhir ke layar
-        // PPSSPP: JANGAN bikin temp di sini. Bikin A/B cuma di dalam loop (yg udah glBindFramebuffer dulu).
-        // Kalo bikin di sini tanpa bind, glFramebufferTexture2D nimpa s_resFBO -> s_resTex ke-freeze.
-        // Recreate temp kalo ukuran render berubah:
-        {
+        GLuint fused = (enN > 1) ? post_fused_program(enIdx, enN, mask) : 0;
+        if (enN == 1 || fused) {
+            GLuint prog = fused;
+            if (!prog) {
+                prog = g_shaderProg[enIdx[0]];
+                if (!prog) {
+                    prog = post_compile(g_shaderFs[enIdx[0]], g_shaderNames[enIdx[0]]);
+                    if (!prog) prog = s_passProg ? s_passProg :
+                        (s_passProg = post_compile("precision mediump float; varying vec2 vUV; uniform sampler2D uTex;"
+                                                   "void main(){ gl_FragColor = texture2D(uTex, vUV); }", "passthrough"));
+                    else g_shaderProg[enIdx[0]] = prog;
+                }
+            }
+            glBindFramebuffer(GL_FRAMEBUFFER, 0);
+            glViewport(0, 0, s_winW, s_winH);
+            glUseProgram(prog);
+            post_bind_uniforms(prog, s_resTex);
+            post_draw_quad(prog);
+        } else {
+            // fallback multi-pass ping-pong (shader sampling tetangga texel, mis. FXAA/CAS/CRT)
             static int tmpW = 0, tmpH = 0;
             if ((s_tmpFBO || s_tmpFBO2) && (tmpW != s_resW || tmpH != s_resH)) {
                 if (s_tmpFBO) { glDeleteFramebuffers(1, &s_tmpFBO); glDeleteTextures(1, &s_tmpTex); s_tmpFBO = 0; s_tmpTex = 0; }
                 if (s_tmpFBO2) { glDeleteFramebuffers(1, &s_tmpFBO2); glDeleteTextures(1, &s_tmpTex2); s_tmpFBO2 = 0; s_tmpTex2 = 0; }
             }
             tmpW = s_resW; tmpH = s_resH;
-        }
-        // helper: compile program per-shader on demand ada di bawah, di sini kita loop manual
-        // untuk hemat, kita pake s_blitProg yang di-compile per pass via g_postFs swap
-        unsigned int curTex = s_resTex; // LAYER: semua pass sample texture asli, bukan hasil pass sebelumnya
-        for (int pi = 0; pi < enN; pi++) {
-            int isLast = (pi == enN - 1);
-            snprintf(g_postFs, sizeof(g_postFs), "%s", g_shaderFs[enIdx[pi]]);
-            // force recompile untuk shader ini: hapus program lama, bikin baru di bawah (kita set s_blitProg=0 tiap pass, biar ke-compile ulang dari g_postFs)
-            if (s_blitProg) { glDeleteProgram(s_blitProg); s_blitProg = 0; }
-            // compile + draw untuk pass ini - duplikat logika compile di bawah, tapi kita panggil via goto-like: kita set flag dan break ke kode draw biasa dengan FBO tujuan yang beda
-            // Simpel: kita jalanin pass ini langsung di sini (compile + draw)
-            {
-                const char *vs = "attribute vec2 aPos; attribute vec2 aUV; varying vec2 vUV; void main(){ vUV = aUV; gl_Position = vec4(aPos, 0.0, 1.0); }";
-                const char *fs = g_shaderFs[enIdx[pi]];
+            unsigned int curTex = s_resTex;
+            for (int pi = 0; pi < enN; pi++) {
+                int isLast = (pi == enN - 1);
                 GLuint prog = g_shaderProg[enIdx[pi]];
                 if (!prog) {
-                    GLuint v = glCreateShader(GL_VERTEX_SHADER); glShaderSource(v, 1, &vs, NULL); glCompileShader(v);
-                    GLuint f = glCreateShader(GL_FRAGMENT_SHADER); glShaderSource(f, 1, &fs, NULL); glCompileShader(f);
-                    { GLint okm = 0; glGetShaderiv(f, GL_COMPILE_STATUS, &okm); if (!okm) { char logm[1024]; glGetShaderInfoLog(f, sizeof(logm), NULL, logm); printf("post shader %d COMPILE FAIL: %s\n", enIdx[pi], logm); glDeleteShader(f); f = glCreateShader(GL_FRAGMENT_SHADER); const char *fs_p = "precision mediump float; varying vec2 vUV; uniform sampler2D uTex; void main(){ gl_FragColor = texture2D(uTex, vUV); }"; glShaderSource(f, 1, &fs_p, NULL); glCompileShader(f); } }
-                    prog = glCreateProgram(); glAttachShader(prog, v); glAttachShader(prog, f); glLinkProgram(prog);
-                    g_shaderProg[enIdx[pi]] = prog;
+                    prog = post_compile(g_shaderFs[enIdx[pi]], g_shaderNames[enIdx[pi]]);
+                    if (prog) g_shaderProg[enIdx[pi]] = prog;
+                    else continue;
                 }
-                // PPSSPP multibuffer: dest gantian A -> B -> A ... , pass terakhir ke layar
-                int isLast2 = (pi == enN - 1);
-                if (isLast2) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, s_winW, s_winH); }
+                if (isLast) { glBindFramebuffer(GL_FRAMEBUFFER, 0); glViewport(0, 0, s_winW, s_winH); }
                 else if (pi % 2 == 0) {
-                    // pass genap -> tulis ke A, bikin A kalo belum ada
-                    if (!s_tmpFBO) { glGenFramebuffers(1, &s_tmpFBO); glGenTextures(1, &s_tmpTex); glBindTexture(GL_TEXTURE_2D, s_tmpTex); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_resW, s_resH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_tmpTex, 0); }
+                    if (!s_tmpFBO) {
+                        glGenFramebuffers(1, &s_tmpFBO); glGenTextures(1, &s_tmpTex);
+                        glBindTexture(GL_TEXTURE_2D, s_tmpTex);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_resW, s_resH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+                        glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO);
+                        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_tmpTex, 0);
+                    }
                     glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO); glViewport(0, 0, s_resW, s_resH);
                 } else {
-                    // pass ganjil -> tulis ke B
-                    if (!s_tmpFBO2) { glGenFramebuffers(1, &s_tmpFBO2); glGenTextures(1, &s_tmpTex2); glBindTexture(GL_TEXTURE_2D, s_tmpTex2); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE); glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE); glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_resW, s_resH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL); glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO2); glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_tmpTex2, 0); }
+                    if (!s_tmpFBO2) {
+                        glGenFramebuffers(1, &s_tmpFBO2); glGenTextures(1, &s_tmpTex2);
+                        glBindTexture(GL_TEXTURE_2D, s_tmpTex2);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, s_resW, s_resH, 0, GL_RGBA, GL_UNSIGNED_BYTE, NULL);
+                        glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO2);
+                        glFramebufferTexture2D(GL_FRAMEBUFFER, GL_COLOR_ATTACHMENT0, GL_TEXTURE_2D, s_tmpTex2, 0);
+                    }
                     glBindFramebuffer(GL_FRAMEBUFFER, s_tmpFBO2); glViewport(0, 0, s_resW, s_resH);
                 }
-                glDisable(GL_BLEND); // chain, bukan blend - depan nerusin hasil belakang
-                g_inResFBO = 0;
-                glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
                 glUseProgram(prog);
-                glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, curTex);
-                glUniform1i(glGetUniformLocation(prog, "uTex"), 0); { GLint pl0 = glGetUniformLocation(prog, "uPrevLowTex0"); if (pl0 >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(pl0, 3); glActiveTexture(GL_TEXTURE0); } GLint pl1 = glGetUniformLocation(prog, "uPrevLowTex1"); if (pl1 >= 0) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, s_prevLowTex1); glUniform1i(pl1, 4); glActiveTexture(GL_TEXTURE0); } GLint pl = glGetUniformLocation(prog, "uPrevLowTex"); if (pl >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(pl, 3); glActiveTexture(GL_TEXTURE0); } } { GLint pv = glGetUniformLocation(prog, "uPrevTex"); if (pv >= 0) { glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, s_prevTex); glUniform1i(pv, 2); glActiveTexture(GL_TEXTURE0); } } { GLint ll = glGetUniformLocation(prog, "uLowTex"); if (ll >= 0) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, s_lowTex); glUniform1i(ll, 1); glActiveTexture(GL_TEXTURE0); } GLint lrl = glGetUniformLocation(prog, "uLowResolution"); if (lrl >= 0) glUniform2f(lrl, (float)s_lowW, (float)s_lowH); GLint ltl = glGetUniformLocation(prog, "uLowTexelSize"); if (ltl >= 0) glUniform2f(ltl, s_lowW ? 1.0f / (float)s_lowW : 0.0f, s_lowH ? 1.0f / (float)s_lowH : 0.0f); } { GLint rl = glGetUniformLocation(prog, "uResolution"); if (rl >= 0) glUniform2f(rl, (float)s_resW, (float)s_resH); GLint tl = glGetUniformLocation(prog, "uTexelSize"); if (tl >= 0) glUniform2f(tl, s_resW ? 1.0f / (float)s_resW : 0.0f, s_resH ? 1.0f / (float)s_resH : 0.0f); }
-                if (!s_blitVBO) { float quad2[] = { -1,-1, 0,0,  1,-1, 1,0,  -1,1, 0,1,  1,1, 1,1 }; glGenBuffers(1, &s_blitVBO); glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); glBufferData(GL_ARRAY_BUFFER, sizeof(quad2), quad2, GL_STATIC_DRAW); }
-                glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO);
-                GLint aP = glGetAttribLocation(prog, "aPos"); GLint aU = glGetAttribLocation(prog, "aUV");
-                glEnableVertexAttribArray(aP); glEnableVertexAttribArray(aU);
-                glVertexAttribPointer(aP, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0);
-                glVertexAttribPointer(aU, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float)));
-                glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-                glDisableVertexAttribArray(aP); glDisableVertexAttribArray(aU);
-                // JANGAN delete prog/vbo tiap frame - di-cache biar gak freeze
-                // chain: pass berikutnya sample hasil pass ini
-                if (pi % 2 == 0) curTex = s_tmpTex; else curTex = s_tmpTex2;
+                post_bind_uniforms(prog, curTex);
+                post_draw_quad(prog);
+                if (!isLast) curTex = (pi % 2 == 0) ? s_tmpTex : s_tmpTex2;
             }
         }
-        // simpen s_resTex sekarang ke prev buat frame berikutnya
-        if (enN > 0 && needsPrev) { glBindFramebuffer(GL_FRAMEBUFFER, s_prevFBO); glViewport(0, 0, s_prevW, s_prevH); glUseProgram(s_prevProg); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_resTex); glUniform1i(glGetUniformLocation(s_prevProg, "uTex"), 0); if (s_blitVBO) { glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); GLint pp = glGetAttribLocation(s_prevProg, "aPos"); GLint pu = glGetAttribLocation(s_prevProg, "aUV"); glEnableVertexAttribArray(pp); glEnableVertexAttribArray(pu); glVertexAttribPointer(pp, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); glVertexAttribPointer(pu, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glDisableVertexAttribArray(pp); glDisableVertexAttribArray(pu); } }
-        glDisable(GL_BLEND);
-        glUseProgram(oldProg);
-        glBindBuffer(GL_ARRAY_BUFFER, oldVBO);
-        glBindTexture(GL_TEXTURE_2D, oldTex);
-        glBindFramebuffer(GL_FRAMEBUFFER, 0);
-        glViewport(0, 0, s_winW, s_winH);
-        if (oldDepth) glEnable(GL_DEPTH_TEST); if (oldBlend) glEnable(GL_BLEND); if (oldScissor) glEnable(GL_SCISSOR_TEST);
-        g_inResFBO = 0;
-        return;
     }
-    glViewport(0, 0, s_winW, s_winH);
-    glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
-    glUseProgram(s_blitProg);
-    glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_resTex);
-    glUniform1i(glGetUniformLocation(s_blitProg, "uTex"), 0); { GLint pl0 = glGetUniformLocation(s_blitProg, "uPrevLowTex0"); if (pl0 >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(pl0, 3); glActiveTexture(GL_TEXTURE0); } GLint pl1 = glGetUniformLocation(s_blitProg, "uPrevLowTex1"); if (pl1 >= 0) { glActiveTexture(GL_TEXTURE4); glBindTexture(GL_TEXTURE_2D, s_prevLowTex1); glUniform1i(pl1, 4); glActiveTexture(GL_TEXTURE0); } GLint pl = glGetUniformLocation(s_blitProg, "uPrevLowTex"); if (pl >= 0) { glActiveTexture(GL_TEXTURE3); glBindTexture(GL_TEXTURE_2D, s_prevLowTex); glUniform1i(pl, 3); glActiveTexture(GL_TEXTURE0); } } { GLint pv = glGetUniformLocation(s_blitProg, "uPrevTex"); if (pv >= 0) { glActiveTexture(GL_TEXTURE2); glBindTexture(GL_TEXTURE_2D, s_prevTex); glUniform1i(pv, 2); glActiveTexture(GL_TEXTURE0); } } { GLint ll = glGetUniformLocation(s_blitProg, "uLowTex"); if (ll >= 0) { glActiveTexture(GL_TEXTURE1); glBindTexture(GL_TEXTURE_2D, s_lowTex); glUniform1i(ll, 1); glActiveTexture(GL_TEXTURE0); } GLint lrl = glGetUniformLocation(s_blitProg, "uLowResolution"); if (lrl >= 0) glUniform2f(lrl, (float)s_lowW, (float)s_lowH); GLint ltl = glGetUniformLocation(s_blitProg, "uLowTexelSize"); if (ltl >= 0) glUniform2f(ltl, s_lowW ? 1.0f / (float)s_lowW : 0.0f, s_lowH ? 1.0f / (float)s_lowH : 0.0f); } { GLint rl = glGetUniformLocation(s_blitProg, "uResolution"); if (rl >= 0) glUniform2f(rl, (float)s_resW, (float)s_resH); GLint tl = glGetUniformLocation(s_blitProg, "uTexelSize"); if (tl >= 0) glUniform2f(tl, s_resW ? 1.0f / (float)s_resW : 0.0f, s_resH ? 1.0f / (float)s_resH : 0.0f); }
-    glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO);
-    GLint aPos = glGetAttribLocation(s_blitProg, "aPos"); GLint aUV = glGetAttribLocation(s_blitProg, "aUV");
-    glEnableVertexAttribArray(aPos); glEnableVertexAttribArray(aUV);
-    glVertexAttribPointer(aPos, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0);
-    glVertexAttribPointer(aUV, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float)));
-    glDrawArrays(GL_TRIANGLE_STRIP, 0, 4);
-    glDisableVertexAttribArray(aPos); glDisableVertexAttribArray(aUV);
-    // simpen s_resTex sekarang ke prev buat frame berikutnya
-    if (enN > 0 && needsPrev) { glBindFramebuffer(GL_FRAMEBUFFER, s_prevFBO); glViewport(0, 0, s_prevW, s_prevH); glUseProgram(s_prevProg); glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_resTex); glUniform1i(glGetUniformLocation(s_prevProg, "uTex"), 0); if (s_blitVBO) { glBindBuffer(GL_ARRAY_BUFFER, s_blitVBO); GLint pp = glGetAttribLocation(s_prevProg, "aPos"); GLint pu = glGetAttribLocation(s_prevProg, "aUV"); glEnableVertexAttribArray(pp); glEnableVertexAttribArray(pu); glVertexAttribPointer(pp, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)0); glVertexAttribPointer(pu, 2, GL_FLOAT, GL_FALSE, 4*sizeof(float), (void*)(2*sizeof(float))); glDrawArrays(GL_TRIANGLE_STRIP, 0, 4); glDisableVertexAttribArray(pp); glDisableVertexAttribArray(pu); } }
-    // RESTORE state game - balikin semua ke state sebelum blit
+    // simpan frame ini buat uPrevTex frame berikutnya (cuma kalo ada yg make)
+    if (enN > 0 && s_needsPrev && s_prevProg) {
+        glBindFramebuffer(GL_FRAMEBUFFER, s_prevFBO);
+        glViewport(0, 0, s_prevW, s_prevH);
+        glUseProgram(s_prevProg);
+        glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, s_resTex);
+        GLint l = post_loc(s_prevProg, LOC_UTEX);
+        if (l >= 0) glUniform1i(l, 0);
+        post_draw_quad(s_prevProg);
+    }
     glUseProgram(oldProg);
     glBindBuffer(GL_ARRAY_BUFFER, oldVBO);
     glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, oldTex);
-    glBindFramebuffer(GL_FRAMEBUFFER, 0); g_inResFBO = 0; // JANGAN balik ke FBO, ImGui render ke layar!
-    glViewport(0, 0, s_winW, s_winH); // Viewport balik ke layar penuh, bukan ke FBO kecil
+    glBindFramebuffer(GL_FRAMEBUFFER, 0); g_inResFBO = 0;
+    glViewport(0, 0, s_winW, s_winH);
     if (oldDepth) glEnable(GL_DEPTH_TEST); else glDisable(GL_DEPTH_TEST);
     if (oldBlend) glEnable(GL_BLEND); else glDisable(GL_BLEND);
     if (oldScissor) glEnable(GL_SCISSOR_TEST); else glDisable(GL_SCISSOR_TEST);
+    s_boundTexValid[0] = s_boundTexValid[1] = 0;
 }
 static void gfx_opengl_start_frame(void) {
     frame_count++;
-    { extern unsigned int g_resolutionScale; extern int g_sdlWinW, g_sdlWinH; if (g_sdlWinW > 0 && g_sdlWinH > 0) { s_winW = g_sdlWinW; s_winH = g_sdlWinH; } int sc = (int)g_resolutionScale; if (sc < 10) sc = 10; if (sc > 100) sc = 100; if (sc < 100) { int capped = sc; float eff_f; if (sc >= 100) { eff_f = 100; } else { eff_f = 100.0f * powf(0.005f, (100.0f - (float)capped) / 90.0f); if (eff_f < 0.5f) eff_f = 0.5f; } int eff = (int)eff_f; int rw = (int)(s_winW * eff_f / 100.0f); int rh = (int)(s_winH * eff_f / 100.0f); if (rw < 1) rw = 1; if (rh < 1) rh = 1; if (!s_resFBO || abs(s_resW - rw) > 0 || abs(s_resH - rh) > 0 || s_resScaleLast != eff || s_scalingFilterLast != (int)configScalingFiltering) { res_create_fbo(rw, rh); s_resScaleLast = eff; s_scalingFilterLast = (int)configScalingFiltering; } glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1; glViewport(0, 0, rw, rh); } else { int rw = s_winW; int rh = s_winH; if (rw < 1) rw = 1; if (rh < 1) rh = 1; if (!s_resFBO || abs(s_resW - rw) > 0 || abs(s_resH - rh) > 0 || s_resScaleLast != 100 || s_scalingFilterLast != (int)configScalingFiltering) { res_create_fbo(rw, rh); s_resScaleLast = 100; s_scalingFilterLast = (int)configScalingFiltering; } glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1; glViewport(0, 0, rw, rh); } }
-
+    s_boundTexValid[0] = s_boundTexValid[1] = 0;
+    extern unsigned int g_resolutionScale;
+    extern int g_sdlWinW, g_sdlWinH;
+    if (g_sdlWinW > 0 && g_sdlWinH > 0) { s_winW = g_sdlWinW; s_winH = g_sdlWinH; }
+    int sc = (int)g_resolutionScale;
+    if (sc < 10) sc = 10;
+    if (sc > 100) sc = 100;
+    // tanpa shader + scale 100%: langsung ke layar, hemat 1 FBO resolve + 1 blit full-screen
+    s_directScreen = (sc >= 100 && post_enabled_count() == 0);
+    if (s_directScreen) {
+        glBindFramebuffer(GL_FRAMEBUFFER, 0);
+        g_inResFBO = 0;
+        glViewport(0, 0, s_winW, s_winH);
+    } else if (sc < 100) {
+        float eff_f = 100.0f * powf(0.005f, (100.0f - (float)sc) / 90.0f);
+        if (eff_f < 0.5f) eff_f = 0.5f;
+        int eff = (int)eff_f;
+        int rw = (int)(s_winW * eff_f / 100.0f);
+        int rh = (int)(s_winH * eff_f / 100.0f);
+        if (rw < 1) rw = 1;
+        if (rh < 1) rh = 1;
+        if (!s_resFBO || s_resW != rw || s_resH != rh || s_resScaleLast != eff ||
+            s_scalingFilterLast != (int)configScalingFiltering) {
+            res_create_fbo(rw, rh);
+            s_resScaleLast = eff;
+            s_scalingFilterLast = (int)configScalingFiltering;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1;
+        glViewport(0, 0, rw, rh);
+    } else {
+        int rw = s_winW, rh = s_winH;
+        if (rw < 1) rw = 1;
+        if (rh < 1) rh = 1;
+        if (!s_resFBO || s_resW != rw || s_resH != rh || s_resScaleLast != 100 ||
+            s_scalingFilterLast != (int)configScalingFiltering) {
+            res_create_fbo(rw, rh);
+            s_resScaleLast = 100;
+            s_scalingFilterLast = (int)configScalingFiltering;
+        }
+        glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1;
+        glViewport(0, 0, rw, rh);
+    }
     glDisable(GL_SCISSOR_TEST);
-    glDepthMask(GL_TRUE); // Must be set to clear Z-buffer
+    glDepthMask(GL_TRUE);
     glClearColor(0.0f, 0.0f, 0.0f, 1.0f);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
     glEnable(GL_SCISSOR_TEST);
 }
-
-static void gfx_opengl_end_frame(void) { { extern unsigned int g_resolutionScale; if (s_resFBO) { res_blit(); } } }
+static void gfx_opengl_end_frame(void) {
+    if (!s_directScreen && s_resFBO) res_blit();
+}
 
 static void gfx_opengl_finish_render(void) {
 }
@@ -1060,7 +1465,9 @@ struct GfxRenderingAPI gfx_opengl_api = {
     gfx_opengl_start_frame,
     gfx_opengl_end_frame,
     gfx_opengl_finish_render,
-    gfx_opengl_shutdown
+    gfx_opengl_shutdown,
+    gfx_opengl_atlas_texture,
+    gfx_opengl_upload_texture_sub
 };
 
 #endif // RAPI_GL

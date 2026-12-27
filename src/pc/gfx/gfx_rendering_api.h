@@ -31,6 +31,9 @@ struct GfxRenderingAPI {
     void (*end_frame)(void);
     void (*finish_render)(void);
     void (*shutdown)(void);
+    // opsional (NULL di backend lain): atlas texture buat batching font/dialog
+    uint32_t (*atlas_texture)(void);
+    void (*upload_texture_sub)(const uint8_t *rgba32_buf, int x, int y, int width, int height);
 };
 
 #endif
