@@ -2388,6 +2388,19 @@ void parse_p1_controller(void) {
     gdctrl->dup = p1cont->button & U_JPAD;
     gdctrl->ddown = p1cont->button & D_JPAD;
 
+    // INTERAKSI KEPALA MARIO PAKE TOUCH: jari di hitbox kepala = tangan
+    // Goddard di posisi jari + tombol A ditahan (grab), drag = tarik muka,
+    // angkat jari = lepas. Di luar kepala tap tetap lanjut ke file select.
+    { extern int g_titleHeadTouchActive;
+      extern int g_titleCursorTouchActive;
+      extern float g_titleHeadTouchX, g_titleHeadTouchY;
+      if (g_titleCursorTouchActive) {
+          if (g_titleHeadTouchActive) gdctrl->btnA = TRUE;
+          gdctrl->stickX = 0;
+          gdctrl->stickY = 0;
+          gdctrl->csrX = (s32)(160.0f + g_titleHeadTouchX);
+          gdctrl->csrY = (s32)(120.0f - g_titleHeadTouchY);
+      } }
     if (gdctrl->btnA && !gdctrl->btnApressed) {
         gdctrl->btnAnewPress = TRUE;
     } else {

@@ -74,6 +74,24 @@ int g_menuTouchClickPending = 0;
 float g_menuTouchClickX = 0.0f; // koordinat kursor menu (-132..132)
 float g_menuTouchClickY = 0.0f; // koordinat kursor menu (-90..90)
 static int s_menuTouchFinger = 0;
+static int s_menuTouchKind = 0; // 1=title lanjut, 2=file select, 3=kepala Mario
+int g_menuTouchDragPending = 0;
+float g_menuTouchDragX = 0.0f;
+float g_menuTouchDragY = 0.0f;
+int g_titleHeadTouchActive = 0;
+int g_titleCursorTouchActive = 0; // kursor tangan title ngikut jari pas drag
+static float s_titleTouchStartX = 0.0f;
+static float s_titleTouchStartY = 0.0f;
+float g_titleHeadTouchX = 0.0f; // koordinat kursor menu, sama kayak klik
+float g_titleHeadTouchY = 0.0f;
+static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
+    *x = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
+    *y = 120.0f - CORRECT_TOUCH_Y(event->y) / 4.0f;
+    if (*x > 132.0f) *x = 132.0f;
+    if (*x < -132.0f) *x = -132.0f;
+    if (*y > 90.0f) *y = 90.0f;
+    if (*y < -90.0f) *y = -90.0f;
+}
 struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLength) { struct Position z = {0, 0}; return z; } if (hasCustom[i]) return customPos[i]; return ControlElements[i].GetPos(); }
 
 #define TRIGGER_DETECT(size) (((pos.x + size / 2 > CORRECT_TOUCH_X(event->x)) && (pos.x - size / 2 < CORRECT_TOUCH_X(event->x))) &&\
@@ -88,14 +106,33 @@ void touch_down(struct TouchEvent* event) {
         && gGlobalTimer - g_menuTouchModeFrame <= 10) {
         extern int imgui_wants_capture(void);
         if (!imgui_wants_capture()) {
-            g_menuTouchClickX = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
-            g_menuTouchClickY = 120.0f - CORRECT_TOUCH_Y(event->y) / 4.0f;
-            if (g_menuTouchClickX > 132.0f) g_menuTouchClickX = 132.0f;
-            if (g_menuTouchClickX < -132.0f) g_menuTouchClickX = -132.0f;
-            if (g_menuTouchClickY > 90.0f) g_menuTouchClickY = 90.0f;
-            if (g_menuTouchClickY < -90.0f) g_menuTouchClickY = -90.0f;
-            g_menuTouchClickPending = 1;
+            float mx, my;
+            menu_touch_pos(event, &mx, &my);
             s_menuTouchFinger = event->touchID;
+            if (g_menuTouchMode == 1) {
+                // Kursor tangan title ngikut jari dari titik sentuh pertama.
+                g_titleCursorTouchActive = 1;
+                g_titleHeadTouchX = mx;
+                g_titleHeadTouchY = my;
+                s_titleTouchStartX = mx;
+                s_titleTouchStartY = my;
+                if (mx >= -78.0f && mx <= 78.0f && my >= -70.0f && my <= 90.0f) {
+                    // HITBOX KEPALA MARIO seukuran kepalanya: area ini khusus
+                    // interaksi Mario (grab/tarik muka), DIBLOKIR dari lanjut
+                    // ke menu berikutnya. Tap singkat di luar kepala = lanjut.
+                    s_menuTouchKind = 3;
+                    g_titleHeadTouchActive = 1;
+                } else {
+                    s_menuTouchKind = 1;
+                }
+            } else if (g_menuTouchMode == 2) {
+                // File select: kursor ngikut jari selama drag, klik pas jari
+                // diangkat di item-nya.
+                s_menuTouchKind = 2;
+                g_menuTouchDragX = mx;
+                g_menuTouchDragY = my;
+                g_menuTouchDragPending = 1;
+            }
             return;
         }
     }
@@ -121,7 +158,19 @@ void touch_down(struct TouchEvent* event) {
 
 void touch_motion(struct TouchEvent* event) {
     struct Position pos;
-    if (event->touchID == s_menuTouchFinger) return; // jari klik menu, bukan slide tombol
+    if (event->touchID == s_menuTouchFinger) {
+        float mx, my;
+        menu_touch_pos(event, &mx, &my);
+        if (s_menuTouchKind == 2) { // kursor tangan ngikut jari pas drag
+            g_menuTouchDragX = mx;
+            g_menuTouchDragY = my;
+            g_menuTouchDragPending = 1;
+        } else if (s_menuTouchKind == 1 || s_menuTouchKind == 3) { // kursor/tarik muka ngikut jari
+            g_titleHeadTouchX = mx;
+            g_titleHeadTouchY = my;
+        }
+        return; // jari klik menu, bukan slide tombol
+    }
     for(int i = 0; i < ControlElementsLength; i++) {
         pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
         if (ControlElements[i].touchID == event->touchID) {
@@ -200,7 +249,32 @@ static void handle_touch_up(int i) {//seperated for when the layout changes
 
 void touch_up(struct TouchEvent* event) { /* debug_drag disabled */ if (g_editButtonMode) { extern void configfile_save(const char *); extern const char *configfile_name(void); configfile_save(configfile_name()); }
     struct Position pos;
-    if (event->touchID == s_menuTouchFinger) { s_menuTouchFinger = 0; return; }
+    if (event->touchID == s_menuTouchFinger) {
+        if (s_menuTouchKind == 2) { // klik item pas jari diangkat
+            menu_touch_pos(event, &g_menuTouchClickX, &g_menuTouchClickY);
+            g_menuTouchClickPending = 1;
+        } else if (s_menuTouchKind == 1) {
+            float mx, my, dx, dy;
+            menu_touch_pos(event, &mx, &my);
+            dx = mx - s_titleTouchStartX;
+            dy = my - s_titleTouchStartY;
+            // Tap singkat di luar kepala = lanjut menu berikutnya.
+            // Drag jauh = cuma mindahin kursor, gak lanjut.
+            if (dx * dx + dy * dy < 15.0f * 15.0f
+                && !(mx >= -78.0f && mx <= 78.0f && my >= -70.0f && my <= 90.0f)) {
+                g_menuTouchClickX = mx;
+                g_menuTouchClickY = my;
+                g_menuTouchClickPending = 1;
+            }
+            g_titleCursorTouchActive = 0;
+        } else if (s_menuTouchKind == 3) {
+            g_titleHeadTouchActive = 0; // lepas muka Mario
+            g_titleCursorTouchActive = 0;
+        }
+        s_menuTouchFinger = 0;
+        s_menuTouchKind = 0;
+        return;
+    }
     for(int i = 0; i < ControlElementsLength; i++) {
         if (ControlElements[i].touchID == event->touchID) {
             handle_touch_up(i);

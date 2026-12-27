@@ -1607,6 +1607,13 @@ void handle_controller_cursor_input(void) {
       extern int g_menuTouchClickPending;
       extern float g_menuTouchClickX, g_menuTouchClickY;
       g_menuTouchMode = 2; g_menuTouchModeFrame = gGlobalTimer;
+      { extern int g_menuTouchDragPending;
+        extern float g_menuTouchDragX, g_menuTouchDragY;
+        if (g_menuTouchDragPending) { // kursor ngikut jari pas drag/geser
+            g_menuTouchDragPending = 0;
+            sCursorPos[0] = g_menuTouchDragX;
+            sCursorPos[1] = g_menuTouchDragY;
+        } }
       if (g_menuTouchClickPending && sCursorClickingTimer == 0) {
           g_menuTouchClickPending = 0;
           sCursorPos[0] = g_menuTouchClickX;
