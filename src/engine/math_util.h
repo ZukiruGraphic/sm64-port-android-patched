@@ -62,6 +62,7 @@ void mtxf_rotate_zxy_and_translate(Mat4 dest, Vec3f translate, Vec3s rotate);
 void mtxf_rotate_xyz_and_translate(Mat4 dest, Vec3f b, Vec3s c);
 void mtxf_billboard(Mat4 dest, Mat4 mtx, Vec3f position, s16 angle);
 void mtxf_cylboard(Mat4 dest, Mat4 mtx, Vec3f position, s16 angle);
+void mtxf_cylboard_world(Mat4 dest, Mat4 mtx, Vec3f position, Vec3f camPos);
 void mtxf_align_terrain_normal(Mat4 dest, Vec3f upDir, Vec3f pos, s16 yaw);
 void mtxf_align_terrain_triangle(Mat4 mtx, Vec3f pos, s16 yaw, f32 radius);
 void mtxf_mul(Mat4 dest, Mat4 a, Mat4 b);

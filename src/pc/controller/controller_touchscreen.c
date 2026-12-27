@@ -80,7 +80,8 @@ int g_menuTouchDragPending = 0;
 float g_menuTouchDragX = 0.0f;
 float g_menuTouchDragY = 0.0f;
 int g_titleHeadTouchActive = 0;
-int g_titleCursorTouchActive = 0; // kursor tangan title ngikut jari pas drag
+int g_titleCursorTouchActive = 0;
+unsigned int g_titleCursorTouchUntil = 0; // kursor tetap di posisi jari sesudah tap // kursor tangan title ngikut jari pas drag
 static float s_titleTouchStartX = 0.0f;
 static float s_titleTouchStartY = 0.0f;
 float g_titleHeadTouchX = 0.0f; // koordinat kursor menu, sama kayak klik
@@ -233,10 +234,21 @@ void touch_up(struct TouchEvent* event) {
                 g_menuTouchClickY = my;
                 g_menuTouchClickPending = 1;
             }
+            // Tap doang: kursor TETAP di posisi jari (tanpa batas) sesudah
+            // jari diangkat, jangan langsung balik kena border Goddard.
+            // Posisi akhir jari juga diterusin ke kursor file select, biar
+            // pas menu berikutnya kebuka kursornya udah di posisi jari.
+            g_titleHeadTouchX = mx;
+            g_titleHeadTouchY = my;
+            g_menuTouchDragX = mx;
+            g_menuTouchDragY = my;
+            g_menuTouchDragPending = 1;
             g_titleCursorTouchActive = 0;
+            g_titleCursorTouchUntil = gGlobalTimer + 45;
         } else if (s_menuTouchKind == 3) {
             g_titleHeadTouchActive = 0; // lepas muka Mario
             g_titleCursorTouchActive = 0;
+            g_titleCursorTouchUntil = gGlobalTimer + 45;
         }
         s_menuTouchFinger = 0;
         s_menuTouchKind = 0;

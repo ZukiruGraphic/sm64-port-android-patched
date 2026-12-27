@@ -2393,8 +2393,9 @@ void parse_p1_controller(void) {
     // angkat jari = lepas. Di luar kepala tap tetap lanjut ke file select.
     { extern int g_titleHeadTouchActive;
       extern int g_titleCursorTouchActive;
+      extern unsigned int g_titleCursorTouchUntil, gGlobalTimer;
       extern float g_titleHeadTouchX, g_titleHeadTouchY;
-      if (g_titleCursorTouchActive) {
+      if (g_titleCursorTouchActive || gGlobalTimer <= g_titleCursorTouchUntil) {
           if (g_titleHeadTouchActive) gdctrl->btnA = TRUE;
           gdctrl->stickX = 0;
           gdctrl->stickY = 0;
@@ -2463,7 +2464,8 @@ void parse_p1_controller(void) {
     // border checks? is this for the cursor finger movement?
     // Touch di start menu: jarak geser kursor gak dibatasi border ini.
     { extern int g_titleCursorTouchActive;
-      if (g_titleCursorTouchActive) goto skip_csr_bounds; }
+      extern unsigned int g_titleCursorTouchUntil, gGlobalTimer;
+      if (g_titleCursorTouchActive || gGlobalTimer <= g_titleCursorTouchUntil) goto skip_csr_bounds; }
     if ((f32) gdctrl->csrX < (sScreenView2->parent->upperLeft.x + (16.0f/aspect))) {
         gdctrl->csrX = (s32)(sScreenView2->parent->upperLeft.x + (16.0f/aspect));
     }

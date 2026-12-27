@@ -1,3 +1,4 @@
+#include <math.h>
 #include <ultra64.h>
 
 #include "sm64.h"
@@ -375,6 +376,31 @@ void mtxf_billboard(Mat4 dest, Mat4 mtx, Vec3f position, s16 angle) {
     dest[3][2] =
         mtx[0][2] * position[0] + mtx[1][2] * position[1] + mtx[2][2] * position[2] + mtx[3][2];
     dest[3][3] = 1;
+}
+
+// Cylindrical billboard beneran: sprite (pohon) cuma muter yaw ngadep kamera,
+// sumbu Y tetap tegak dunia. mtxf_cylboard lama bidangnya tegak lurus arah
+// pandang (full billboard), jadi pas kamera custom pitch-nya ekstrem pohon
+// kelihatan 2D rebah facing kamera.
+void mtxf_cylboard_world(Mat4 dest, Mat4 mtx, Vec3f position, Vec3f camPos) {
+    f32 nx = camPos[0] - position[0];
+    f32 nz = camPos[2] - position[2];
+    f32 len = sqrtf(nx * nx + nz * nz);
+    if (len < 1.0f) { nx = 0.0f; nz = 1.0f; len = 1.0f; }
+    nx /= len; nz /= len;
+    f32 basis[3][3] = { { nz, 0.0f, -nx }, { 0.0f, 1.0f, 0.0f }, { nx, 0.0f, nz } };
+    for (int i = 0; i < 3; i++) {
+        for (int j = 0; j < 3; j++) {
+            dest[i][j] = basis[i][0] * mtx[0][j]
+                       + basis[i][1] * mtx[1][j]
+                       + basis[i][2] * mtx[2][j];
+        }
+        dest[i][3] = 0.0f;
+    }
+    dest[3][0] = mtx[0][0] * position[0] + mtx[1][0] * position[1] + mtx[2][0] * position[2] + mtx[3][0];
+    dest[3][1] = mtx[0][1] * position[0] + mtx[1][1] * position[1] + mtx[2][1] * position[2] + mtx[3][1];
+    dest[3][2] = mtx[0][2] * position[0] + mtx[1][2] * position[1] + mtx[2][2] * position[2] + mtx[3][2];
+    dest[3][3] = 1.0f;
 }
 
 // straight up mtxf_billboard but minus the dest[1][n] lines. transform for cylindrical billboards

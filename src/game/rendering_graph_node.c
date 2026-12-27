@@ -1,6 +1,7 @@
 #include <PR/ultratypes.h>
 
 #include "area.h"
+#include "camera.h"
 #include "engine/math_util.h"
 #include "game_init.h"
 #include "gfx_dimensions.h"
@@ -1094,10 +1095,11 @@ static void geo_process_object(struct Object *node) {
             }
             vec3f_copy(node->header.gfx.prevPos, node->header.gfx.pos);
             node->header.gfx.prevTimestamp = gGlobalTimer;
-            mtxf_cylboard(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex],
-                           node->header.gfx.pos, gCurGraphNodeCamera->roll);
-            mtxf_cylboard(gMatStackInterpolated[gMatStackIndex + 1], gMatStackInterpolated[gMatStackIndex],
-                           posInterpolated, gCurGraphNodeCamera->roll);
+            { extern struct LakituState gLakituState;
+              mtxf_cylboard_world(gMatStack[gMatStackIndex + 1], gMatStack[gMatStackIndex],
+                                  node->header.gfx.pos, gLakituState.pos);
+              mtxf_cylboard_world(gMatStackInterpolated[gMatStackIndex + 1], gMatStackInterpolated[gMatStackIndex],
+                                  posInterpolated, gLakituState.pos); }
         } else if (node->header.gfx.node.flags & GRAPH_RENDER_BILLBOARD) {
             Vec3f posInterpolated;
             if (gGlobalTimer == node->header.gfx.prevTimestamp + 1 &&
