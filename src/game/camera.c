@@ -3391,6 +3391,25 @@ void update_camera(struct Camera *c) {
                     int _groundHit = 0;
                     int _ceilHit = 0;
                     int _wallHit = 0; if (tp[0] != _before[0] || tp[1] != _before[1] || tp[2] != _before[2]) { _hit = 1; _wallHit = 1; }
+                    // Sisi platform/dek jembatan kedetek WALL, bukan ground:
+                    // wall yg puncak-nya di/bawah kaki Mario itu tepi platform,
+                    // bukan tembok penghalang. Abaikan, jangan cap kamera.
+                    if (_wallHit) {
+                        struct WallCollisionData _wd;
+                        _wd.x = _before[0]; _wd.y = _before[1]; _wd.z = _before[2];
+                        _wd.offsetY = 10.0f; _wd.radius = 40.0f;
+                        if (find_wall_collisions(&_wd) > 0) {
+                            int _allEdge = 1;
+                            for (int _wi = 0; _wi < _wd.numWalls; _wi++) {
+                                struct Surface *_ws = _wd.walls[_wi];
+                                f32 _top = _ws->vertex1[1];
+                                if (_ws->vertex2[1] > _top) _top = _ws->vertex2[1];
+                                if (_ws->vertex3[1] > _top) _top = _ws->vertex3[1];
+                                if (_top > sMarioCamState->pos[1] + 30.0f) _allEdge = 0;
+                            }
+                            if (_allEdge) { _wallHit = 0; _hit = 0; }
+                        }
+                    }
                     // GROUND: cari lantai dari 200 di atas titik jalur, hit kalau titik udah
                     // kurang dari 40 di atas lantai (sebelum nembus). Cara lama mustahil
                     // ke-trigger: find_floor dari tp+100 cuma bisa nemu lantai <= tp+100,
@@ -3398,7 +3417,7 @@ void update_camera(struct Camera *c) {
                     { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f && _f != gMarioState->floor && tp[1] > _fl - 160.0f) { _hit = 1; _groundHit = 1; } } // dek jembatan yg Mario injak / platform yg kamera lewat di bawahnya bukan ground: jangan cap/lift kamera
                     // ATAP kayak TEMBOK: boleh nembus dikit (~60) kayak vanilla, baru
                     // dianggap nabrak kalau udah jauh di atas atap.
-                    { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 200.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce + 60.0f) { _hit = 1; _ceilHit = 1; } }
+                    { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 200.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce + 60.0f && _ce > sMarioCamState->pos[1] + 60.0f) { _hit = 1; _ceilHit = 1; } } // bawah dek jembatan bukan atap
                     if (_wallHit || _ceilHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
                 }
                 // RAYCAST OCCLUSION KHUSUS GROUND: segitiga lantai pertama yang
