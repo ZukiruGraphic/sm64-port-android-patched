@@ -169,6 +169,18 @@ int intro_default(void) {
 #endif
     print_intro_text();
 
+    // UI CLICKABLE: tap layar di mana aja = PRESS START, lanjut ke file select
+    { extern int g_menuTouchMode; extern unsigned int g_menuTouchModeFrame;
+      extern int g_menuTouchClickPending;
+      g_menuTouchMode = 1; g_menuTouchModeFrame = gGlobalTimer;
+      if (g_menuTouchClickPending) {
+          g_menuTouchClickPending = 0;
+          play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
+          sp1C = 100 + gDebugLevelSelect;
+#ifndef VERSION_JP
+          gameOverNotPlayed = 1;
+#endif
+      } }
     if (gPlayer1Controller->buttonPressed & START_BUTTON) {
         play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
         sp1C = 100 + gDebugLevelSelect;
@@ -191,6 +203,18 @@ int intro_game_over(void) {
 
     print_intro_text();
 
+    // UI CLICKABLE: tap layar di mana aja = PRESS START, lanjut ke file select
+    { extern int g_menuTouchMode; extern unsigned int g_menuTouchModeFrame;
+      extern int g_menuTouchClickPending;
+      g_menuTouchMode = 1; g_menuTouchModeFrame = gGlobalTimer;
+      if (g_menuTouchClickPending) {
+          g_menuTouchClickPending = 0;
+          play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
+          sp1C = 100 + gDebugLevelSelect;
+#ifndef VERSION_JP
+          gameOverNotPlayed = 1;
+#endif
+      } }
     if (gPlayer1Controller->buttonPressed & START_BUTTON) {
         play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
         sp1C = 100 + gDebugLevelSelect;

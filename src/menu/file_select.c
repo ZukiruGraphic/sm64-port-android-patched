@@ -1600,6 +1600,21 @@ void handle_cursor_button_input(void) {
  * Cursor function that handles analog stick input and button presses with a function near the end.
  */
 void handle_controller_cursor_input(void) {
+    // UI CLICKABLE: tap item langsung = kursor tangan pindah ke titik tap +
+    // klik di situ. Fungsi yg jalan ngikutin menu aktif (play/score/copy/
+    // erase/sound/return/yes-no), sama persis kayak klik A di kursor.
+    { extern int g_menuTouchMode; extern unsigned int g_menuTouchModeFrame;
+      extern int g_menuTouchClickPending;
+      extern float g_menuTouchClickX, g_menuTouchClickY;
+      g_menuTouchMode = 2; g_menuTouchModeFrame = gGlobalTimer;
+      if (g_menuTouchClickPending && sCursorClickingTimer == 0) {
+          g_menuTouchClickPending = 0;
+          sCursorPos[0] = g_menuTouchClickX;
+          sCursorPos[1] = g_menuTouchClickY;
+          sClickPos[0] = sCursorPos[0];
+          sClickPos[1] = sCursorPos[1];
+          sCursorClickingTimer = 1;
+      } }
     s16 rawStickX = gPlayer3Controller->rawStickX;
     s16 rawStickY = gPlayer3Controller->rawStickY;
 

@@ -16,6 +16,7 @@
 #include "controller_api.h"
 #include "controller_touchscreen.h"
 #include <stdlib.h>
+#include "game/game_init.h"
 extern float configAnalogSens;
 
 #define SCREEN_WIDTH_API 1280
@@ -63,6 +64,16 @@ struct Position customPos[32];
 int hasCustom[32] = {0};
 static int snap_to_grid(int pos, int center, int grid) { if (!g_snapGrid || grid < 10) return pos; int off = pos - center; int snapped = center + (int)((off + grid/2) / grid) * grid; if (off < 0) snapped = center + (int)((off - grid/2) / grid) * grid; if (abs(pos - center) < grid/2) snapped = center; return snapped; }
 static int ControlElementsLength = sizeof(ControlElementsDefault)/sizeof(struct ControlElement);
+
+// UI CLICKABLE MENU: tap layar di title/file-select = klik item di titik itu.
+// Mode di-refresh tiap frame sama menu-nya (1=title PRESS START, 2=file select),
+// jadi tap gameplay biasa gak ikut ke-queue. Klik di-consume menu yg aktif.
+int g_menuTouchMode = 0;
+u32 g_menuTouchModeFrame = 0;
+int g_menuTouchClickPending = 0;
+float g_menuTouchClickX = 0.0f; // koordinat kursor menu (-132..132)
+float g_menuTouchClickY = 0.0f; // koordinat kursor menu (-90..90)
+static int s_menuTouchFinger = 0;
 struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLength) { struct Position z = {0, 0}; return z; } if (hasCustom[i]) return customPos[i]; return ControlElements[i].GetPos(); }
 
 #define TRIGGER_DETECT(size) (((pos.x + size / 2 > CORRECT_TOUCH_X(event->x)) && (pos.x - size / 2 < CORRECT_TOUCH_X(event->x))) &&\
@@ -70,6 +81,24 @@ struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLen
 
 void touch_down(struct TouchEvent* event) {
     struct Position pos;
+    // Menu clickable: tap di mana aja = klik di titik itu, jangan aktifin
+    // tombol/joystick virtual di bawahnya (biar gak dobel A/START di kursor lama).
+    // Tap di area ImGui tetap buat ImGui.
+    if (!g_editButtonMode && g_menuTouchMode != 0
+        && gGlobalTimer - g_menuTouchModeFrame <= 10) {
+        extern int imgui_wants_capture(void);
+        if (!imgui_wants_capture()) {
+            g_menuTouchClickX = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
+            g_menuTouchClickY = 120.0f - CORRECT_TOUCH_Y(event->y) / 4.0f;
+            if (g_menuTouchClickX > 132.0f) g_menuTouchClickX = 132.0f;
+            if (g_menuTouchClickX < -132.0f) g_menuTouchClickX = -132.0f;
+            if (g_menuTouchClickY > 90.0f) g_menuTouchClickY = 90.0f;
+            if (g_menuTouchClickY < -90.0f) g_menuTouchClickY = -90.0f;
+            g_menuTouchClickPending = 1;
+            s_menuTouchFinger = event->touchID;
+            return;
+        }
+    }
     for(int i = 0; i < ControlElementsLength; i++) {
         if (ControlElements[i].touchID == 0) {
             pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
@@ -92,6 +121,7 @@ void touch_down(struct TouchEvent* event) {
 
 void touch_motion(struct TouchEvent* event) {
     struct Position pos;
+    if (event->touchID == s_menuTouchFinger) return; // jari klik menu, bukan slide tombol
     for(int i = 0; i < ControlElementsLength; i++) {
         pos = hasCustom[i] ? customPos[i] : ControlElements[i].GetPos();
         if (ControlElements[i].touchID == event->touchID) {
@@ -170,6 +200,7 @@ static void handle_touch_up(int i) {//seperated for when the layout changes
 
 void touch_up(struct TouchEvent* event) { /* debug_drag disabled */ if (g_editButtonMode) { extern void configfile_save(const char *); extern const char *configfile_name(void); configfile_save(configfile_name()); }
     struct Position pos;
+    if (event->touchID == s_menuTouchFinger) { s_menuTouchFinger = 0; return; }
     for(int i = 0; i < ControlElementsLength; i++) {
         if (ControlElements[i].touchID == event->touchID) {
             handle_touch_up(i);
