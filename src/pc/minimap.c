@@ -26,6 +26,7 @@ int minimap_active(float *marioX, float *marioY, float *marioZ,
     if (gMarioState == NULL || gCurrentArea == NULL || gCurrLevelNum <= 0) return 0;
     if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) return 0; // title/file select
     if (gPauseScreenMode != 0) return 0; // pause menu: hide
+    if (gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN) return 0; // lagi pause
     { extern unsigned int g_minimapPlayModeNormalFrame;
       // Harus lagi di play mode normal frame ini/frame lalu. Title/logo/
       // file select/pause gak manggil play_mode_normal, jadi ke-hide.
