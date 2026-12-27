@@ -3374,6 +3374,7 @@ void update_camera(struct Camera *c) {
             pitch = g_sCustomPitch;
             dist = gCameraZoomDist; // jarak user, JANGAN ditimpa
             // COLLISION VANILLA + CEK JALUR: collide_with_walls bawaan, tapi tiap 20 unit sepanjang Mario -> kamera, bukan cuma ujung
+            int _groundOccluded = 0; // cuma ground yg boleh nggeser kamera ke atas kepala Mario
             {
                 static f32 sCamEffDist = -1.0f;
                 if (sCamEffDist < 0) sCamEffDist = dist;
@@ -3387,14 +3388,15 @@ void update_camera(struct Camera *c) {
                     Vec3f _before; vec3f_copy(_before, tp);
                     collide_with_walls(tp, 10.0f, 40.0f);
                     int _hit = 0;
+                    int _groundHit = 0;
                     int _wallHit = 0; if (tp[0] != _before[0] || tp[1] != _before[1] || tp[2] != _before[2]) { _hit = 1; _wallHit = 1; }
                     // GROUND: cari lantai dari 200 di atas titik jalur, hit kalau titik udah
                     // kurang dari 40 di atas lantai (sebelum nembus). Cara lama mustahil
                     // ke-trigger: find_floor dari tp+100 cuma bisa nemu lantai <= tp+100,
                     // syaratnya tp < lantai-130, jadi ground gak pernah dianggap nabrak.
-                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f) _hit = 1; }
+                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f) { _hit = 1; _groundHit = 1; } }
                     { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 100.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce - 35.0f) _hit = 1; }
-                    if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; if (wantDist < 50.0f) wantDist = 50.0f; break; }
+                    if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
                 }
                 // RAYCAST OCCLUSION: segitiga pertama yang dipotong garis fokus -> kamera
                 // (ground/tembok/atap sama rata), jarak dipotong sebelum titik potongnya.
@@ -3412,8 +3414,11 @@ void update_camera(struct Camera *c) {
                                   + (_hitPos[2]-_rayOrig[2])*(_hitPos[2]-_rayOrig[2]))
                             : dist;
                         if (_hitDist - 35.0f < wantDist) {
+                            int _rayGround = (_surf->normal.y > 0.5f);
                             wantDist = _hitDist - 35.0f;
-                            if (wantDist < 50.0f) wantDist = 50.0f;
+                            f32 _minD = _rayGround ? 140.0f : 50.0f;
+                            if (wantDist < _minD) wantDist = _minD;
+                            if (_rayGround) _groundOccluded = 1;
                         }
                     }
                 }
@@ -3430,11 +3435,40 @@ void update_camera(struct Camera *c) {
                 gCheckingSurfaceCollisionsForCamera = TRUE;
                 struct Surface *_sf = NULL;
                 f32 _fl = find_floor(c->pos[0], c->pos[1] + 200.0f, c->pos[2], &_sf);
-                if (_fl != -11000.0f && c->pos[1] < _fl + 35.0f) c->pos[1] = _fl + 35.0f;
+                if (_fl != -11000.0f && c->pos[1] < _fl + 35.0f) { c->pos[1] = _fl + 35.0f; _groundOccluded = 1; }
                 struct Surface *_sc = NULL;
                 f32 _ce = find_ceil(c->pos[0], c->pos[1] - 100.0f, c->pos[2], &_sc);
                 if (_ce != -11000.0f && c->pos[1] > _ce - 35.0f) c->pos[1] = _ce - 35.0f;
                 gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
+            }
+            // KENA MARIO KHUSUS GROUND: drag kamera ke atas -> ground narik kamera
+            // sampai masuk badan Mario -> geser naik ke atas kepalanya, jangan
+            // nembus. Tembok/atap/zoom dekat biasa gak ikut nggeser.
+            if (_groundOccluded) {
+                f32 _dx = c->pos[0] - sMarioCamState->pos[0];
+                f32 _dz = c->pos[2] - sMarioCamState->pos[2];
+                f32 _horiz = sqrtf(_dx * _dx + _dz * _dz);
+                if (_horiz < 150.0f) {
+                    f32 _liftY = sMarioCamState->pos[1] + 235.0f
+                               - (_horiz > 80.0f ? (_horiz - 80.0f) * 1.1f : 0.0f);
+                    if (c->pos[1] < _liftY) c->pos[1] = _liftY;
+                    if (_horiz < 80.0f) {
+                        f32 _ux, _uz;
+                        if (_horiz > 1.0f) { _ux = _dx / _horiz; _uz = _dz / _horiz; }
+                        else { _ux = sins(yaw); _uz = coss(yaw); }
+                        c->pos[0] = sMarioCamState->pos[0] + _ux * 80.0f;
+                        c->pos[2] = sMarioCamState->pos[2] + _uz * 80.0f;
+                    }
+                    // Naiknya jangan sampai nembus atap, selama masih di atas kepala
+                    s16 _prevCamCheck = gCheckingSurfaceCollisionsForCamera;
+                    gCheckingSurfaceCollisionsForCamera = TRUE;
+                    struct Surface *_sc2 = NULL;
+                    f32 _ce2 = find_ceil(c->pos[0], c->pos[1] - 100.0f, c->pos[2], &_sc2);
+                    if (_ce2 != -11000.0f && c->pos[1] > _ce2 - 35.0f
+                        && _ce2 - 35.0f > sMarioCamState->pos[1] + 175.0f)
+                        c->pos[1] = _ce2 - 35.0f;
+                    gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
+                }
             }
             vec3f_copy(gLakituState.pos, c->pos);
             vec3f_copy(gLakituState.goalPos, c->pos);
