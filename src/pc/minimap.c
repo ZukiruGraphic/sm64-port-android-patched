@@ -26,6 +26,10 @@ int minimap_active(float *marioX, float *marioY, float *marioZ,
     if (gMarioState == NULL || gCurrentArea == NULL || gCurrLevelNum <= 0) return 0;
     if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) return 0; // title/file select
     if (gPauseScreenMode != 0) return 0; // pause menu: hide
+    { extern unsigned int g_minimapPlayModeNormalFrame;
+      // Harus lagi di play mode normal frame ini/frame lalu. Title/logo/
+      // file select/pause gak manggil play_mode_normal, jadi ke-hide.
+      if (gGlobalTimer - g_minimapPlayModeNormalFrame > 2) return 0; }
     // Cutscene: hide, kecuali dialog/event (baca dialog/sign, nunggu dialog).
     // Selain itu cuma pas Mario bisa digerakin (action bukan grup cutscene).
     if ((gMarioState->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE

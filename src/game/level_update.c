@@ -960,7 +960,11 @@ void basic_update(UNUSED s16 *arg) {
 
 int gPressedStart = 0;
 
+unsigned int g_minimapPlayModeNormalFrame = 0;
 s32 play_mode_normal(void) {
+    // Minimap cuma hidup pas play mode normal (gameplay/dialog/event),
+    // bukan menu/title/file select/pause.
+    { extern unsigned int gGlobalTimer; g_minimapPlayModeNormalFrame = gGlobalTimer; }
     if (gCurrDemoInput != NULL) {
         print_intro_text();
         if (gPlayer1Controller->buttonPressed & END_DEMO) {
