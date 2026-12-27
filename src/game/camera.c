@@ -3389,14 +3389,17 @@ void update_camera(struct Camera *c) {
                     collide_with_walls(tp, 10.0f, 40.0f);
                     int _hit = 0;
                     int _groundHit = 0;
+                    int _ceilHit = 0;
                     int _wallHit = 0; if (tp[0] != _before[0] || tp[1] != _before[1] || tp[2] != _before[2]) { _hit = 1; _wallHit = 1; }
                     // GROUND: cari lantai dari 200 di atas titik jalur, hit kalau titik udah
                     // kurang dari 40 di atas lantai (sebelum nembus). Cara lama mustahil
                     // ke-trigger: find_floor dari tp+100 cuma bisa nemu lantai <= tp+100,
                     // syaratnya tp < lantai-130, jadi ground gak pernah dianggap nabrak.
                     { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f) { _hit = 1; _groundHit = 1; } }
-                    { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 100.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce - 35.0f) _hit = 1; }
-                    if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
+                    // ATAP kayak TEMBOK: boleh nembus dikit (~60) kayak vanilla, baru
+                    // dianggap nabrak kalau udah jauh di atas atap.
+                    { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 200.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce + 60.0f) { _hit = 1; _ceilHit = 1; } }
+                    if (_wallHit || _ceilHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
                 }
                 // RAYCAST OCCLUSION KHUSUS GROUND: segitiga lantai pertama yang
                 // dipotong garis fokus -> kamera, jarak dipotong sebelum titik
@@ -3438,8 +3441,8 @@ void update_camera(struct Camera *c) {
                 f32 _fl = find_floor(c->pos[0], c->pos[1] + 200.0f, c->pos[2], &_sf);
                 if (_fl != -11000.0f && c->pos[1] < _fl + 35.0f) { c->pos[1] = _fl + 35.0f; _groundOccluded = 1; }
                 struct Surface *_sc = NULL;
-                f32 _ce = find_ceil(c->pos[0], c->pos[1] - 100.0f, c->pos[2], &_sc);
-                if (_ce != -11000.0f && c->pos[1] > _ce - 35.0f) c->pos[1] = _ce - 35.0f;
+                f32 _ce = find_ceil(c->pos[0], c->pos[1] - 200.0f, c->pos[2], &_sc);
+                if (_ce != -11000.0f && c->pos[1] > _ce + 60.0f) c->pos[1] = _ce + 60.0f;
                 gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
             }
             // KENA MARIO KHUSUS GROUND: drag kamera ke atas -> ground narik kamera
@@ -3468,10 +3471,10 @@ void update_camera(struct Camera *c) {
                     s16 _prevCamCheck = gCheckingSurfaceCollisionsForCamera;
                     gCheckingSurfaceCollisionsForCamera = TRUE;
                     struct Surface *_sc2 = NULL;
-                    f32 _ce2 = find_ceil(c->pos[0], c->pos[1] - 100.0f, c->pos[2], &_sc2);
-                    if (_ce2 != -11000.0f && c->pos[1] > _ce2 - 35.0f
-                        && _ce2 - 35.0f > sMarioCamState->pos[1] + 175.0f)
-                        c->pos[1] = _ce2 - 35.0f;
+                    f32 _ce2 = find_ceil(c->pos[0], c->pos[1] - 200.0f, c->pos[2], &_sc2);
+                    if (_ce2 != -11000.0f && c->pos[1] > _ce2 + 60.0f
+                        && _ce2 + 60.0f > sMarioCamState->pos[1] + 175.0f)
+                        c->pos[1] = _ce2 + 60.0f;
                     gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
                     // Fokus ikut geser persis sebesar kamera: rotasi/pitch yang
                     // user drag tetap sama, Mario turun di frame, langit kelihatan.
