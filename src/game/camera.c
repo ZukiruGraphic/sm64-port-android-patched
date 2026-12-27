@@ -3398,27 +3398,28 @@ void update_camera(struct Camera *c) {
                     { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 100.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce - 35.0f) _hit = 1; }
                     if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
                 }
-                // RAYCAST OCCLUSION: segitiga pertama yang dipotong garis fokus -> kamera
-                // (ground/tembok/atap sama rata), jarak dipotong sebelum titik potongnya.
-                // Ini yang nangkep ground miring / tepi platform yang lolos dari cek titik.
+                // RAYCAST OCCLUSION KHUSUS GROUND: segitiga lantai pertama yang
+                // dipotong garis fokus -> kamera, jarak dipotong sebelum titik
+                // potongnya. Ini yang nangkep ground miring / tepi platform yang
+                // lolos dari cek titik. Tembok/atap SENGAJA gak ikut raycast:
+                // kayak game aslinya, kamera boleh nembus keluar tembok dikit pas
+                // ngehadap tembok, bukan ketarik masuk sampai nempel Mario.
                 {
                     Vec3f _wantPos, _dir, _hitPos;
                     struct Surface *_surf = NULL;
                     vec3f_set_dist_and_angle(_rayOrig, _wantPos, dist, pitch, yaw);
                     vec3f_dif(_dir, _wantPos, _rayOrig);
                     find_surface_on_ray(_rayOrig, _dir, &_surf, _hitPos);
-                    if (_surf != NULL) {
+                    if (_surf != NULL && _surf->normal.y > 0.5f) {
                         f32 _hitDist = vec3f_length(_dir) > 0.0f
                             ? sqrtf((_hitPos[0]-_rayOrig[0])*(_hitPos[0]-_rayOrig[0])
                                   + (_hitPos[1]-_rayOrig[1])*(_hitPos[1]-_rayOrig[1])
                                   + (_hitPos[2]-_rayOrig[2])*(_hitPos[2]-_rayOrig[2]))
                             : dist;
                         if (_hitDist - 35.0f < wantDist) {
-                            int _rayGround = (_surf->normal.y > 0.5f);
                             wantDist = _hitDist - 35.0f;
-                            f32 _minD = _rayGround ? 140.0f : 50.0f;
-                            if (wantDist < _minD) wantDist = _minD;
-                            if (_rayGround) _groundOccluded = 1;
+                            if (wantDist < 140.0f) wantDist = 140.0f;
+                            _groundOccluded = 1;
                         }
                     }
                 }
