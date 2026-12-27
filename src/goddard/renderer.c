@@ -2461,6 +2461,9 @@ void parse_p1_controller(void) {
         gdctrl->csrY -= gdctrl->stickY * 0.1; //? 0.1f
     }
     // border checks? is this for the cursor finger movement?
+    // Touch di start menu: jarak geser kursor gak dibatasi border ini.
+    { extern int g_titleCursorTouchActive;
+      if (g_titleCursorTouchActive) goto skip_csr_bounds; }
     if ((f32) gdctrl->csrX < (sScreenView2->parent->upperLeft.x + (16.0f/aspect))) {
         gdctrl->csrX = (s32)(sScreenView2->parent->upperLeft.x + (16.0f/aspect));
     }
@@ -2481,6 +2484,7 @@ void parse_p1_controller(void) {
             (s32)(sScreenView2->parent->upperLeft.y + sScreenView2->parent->lowerRight.y - 32.0f);
     }
 
+    skip_csr_bounds:
     for (i = 0; i < sizeof(OSContPad); i++) {
         ((u8 *) p1contPrev)[i] = ((u8 *) p1cont)[i];
     }

@@ -1,4 +1,6 @@
 #include <string>
+#include <utility>
+#include <math.h>
 #include "ic_delete_rgba.h"
 #include <GLES2/gl2.h>
 #include "imgui.h"
@@ -164,6 +166,140 @@ void imgui_menu_frame() {
         }
     }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
+
+    // MINIMAP LINGKARAN kanan atas: base map + obstacle realtime dari atas
+    // (geometri collision), marker entitas, auto-rotate ikut arah kamera.
+    {
+        struct MinimapTri { float x[3]; float z[3]; float y; int kind; };
+        struct MinimapMarker { float x; float z; int kind; };
+        extern int minimap_active(float*, float*, float*, float*, float*, float*);
+        extern int minimap_get_tris(MinimapTri*, int, float, float, float);
+        extern int minimap_get_markers(MinimapMarker*, int);
+        float mx, my, mz, cfx, cfz, myaw;
+        if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
+            ImVec2 disp = ImGui::GetIO().DisplaySize;
+            float R = disp.y * 0.16f;
+            if (R < 90.0f) R = 90.0f;
+            if (R > 190.0f) R = 190.0f;
+            ImVec2 C(disp.x - R - 24.0f, R + 96.0f);
+            const float WORLD_R = 5200.0f;
+            float scale = R / WORLD_R;
+            float rx = -cfz, rz = cfx; // kanan kamera di bidang XZ
+            auto toMap = [&](float wx, float wz) {
+                float dx = wx - mx, dz = wz - mz;
+                return ImVec2(C.x + (dx * rx + dz * rz) * scale,
+                              C.y - (dx * cfx + dz * cfz) * scale);
+            };
+            ImDrawList* dl = ImGui::GetBackgroundDrawList();
+            dl->AddCircleFilled(C, R, IM_COL32(10, 18, 28, 205), 64);
+            // Clip poligon ke lingkaran (approx 40-gon) biar gak bocor sudut
+            auto clipCircle = [&](ImVec2* pts, int npts) {
+                ImVec2 poly[16]; int np = npts;
+                for (int i = 0; i < npts; i++) poly[i] = pts[i];
+                for (int e = 0; e < 40 && np > 0; e++) {
+                    float a1 = e * 6.2831853f / 40.0f;
+                    float a2 = (e + 1) * 6.2831853f / 40.0f;
+                    ImVec2 p1(C.x + cosf(a1) * R, C.y + sinf(a1) * R);
+                    ImVec2 p2(C.x + cosf(a2) * R, C.y + sinf(a2) * R);
+                    ImVec2 out[16]; int no = 0;
+                    for (int i = 0; i < np; i++) {
+                        ImVec2 cur = poly[i], prv = poly[(i + np - 1) % np];
+                        float cc = (p2.x - p1.x) * (cur.y - p1.y) - (p2.y - p1.y) * (cur.x - p1.x);
+                        float pc = (p2.x - p1.x) * (prv.y - p1.y) - (p2.y - p1.y) * (prv.x - p1.x);
+                        // sisi dalam = sisi yang memuat center
+                        float cen = (p2.x - p1.x) * (C.y - p1.y) - (p2.y - p1.y) * (C.x - p1.x);
+                        bool curIn = (cen >= 0) ? (cc >= 0) : (cc <= 0);
+                        bool prvIn = (cen >= 0) ? (pc >= 0) : (pc <= 0);
+                        if (curIn != prvIn && no < 16) {
+                            float t = pc / (pc - cc);
+                            out[no++] = ImVec2(prv.x + (cur.x - prv.x) * t,
+                                               prv.y + (cur.y - prv.y) * t);
+                        }
+                        if (curIn && no < 16) out[no++] = cur;
+                    }
+                    np = no;
+                    for (int i = 0; i < np; i++) poly[i] = out[i];
+                }
+                return std::pair<int, ImVec2*>(np, poly);
+            };
+            static MinimapTri tris[8192];
+            int nTri = minimap_get_tris(tris, 8192, mx, mz, WORLD_R);
+            for (int i = 0; i < nTri; i++) {
+                ImVec2 pts[3] = { toMap(tris[i].x[0], tris[i].z[0]),
+                                  toMap(tris[i].x[1], tris[i].z[1]),
+                                  toMap(tris[i].x[2], tris[i].z[2]) };
+                float h = (tris[i].y - my) / 1600.0f;
+                if (h < -1.0f) h = -1.0f; if (h > 1.0f) h = 1.0f;
+                ImU32 col;
+                if (tris[i].kind == 1) col = IM_COL32(215, 120, 60, 235);       // wall/obstacle
+                else if (tris[i].kind == 3) col = IM_COL32(235, 80, 200, 235);  // dynamic obstacle
+                else if (tris[i].kind == 2) col = IM_COL32(90, 200, 220, 220);  // dynamic floor
+                else {
+                    int g = (int)(120 + h * 70);
+                    int b = (int)(95 - h * 35);
+                    col = IM_COL32(52, g, b, 225); // floor, makin tinggi makin terang
+                }
+                // gambar langsung kalau semua titik di dalam lingkaran
+                bool inside = true;
+                for (int k = 0; k < 3; k++) {
+                    float ddx = pts[k].x - C.x, ddy = pts[k].y - C.y;
+                    if (ddx * ddx + ddy * ddy > R * R) inside = false;
+                }
+                if (inside) {
+                    dl->AddTriangleFilled(pts[0], pts[1], pts[2], col);
+                } else {
+                    auto clipped = clipCircle(pts, 3);
+                    if (clipped.first >= 3)
+                        dl->AddConvexPolyFilled(clipped.second, clipped.first, col);
+                }
+            }
+            static MinimapMarker marks[512];
+            int nMark = minimap_get_markers(marks, 512);
+            for (int i = 0; i < nMark; i++) {
+                ImVec2 p = toMap(marks[i].x, marks[i].z);
+                float ddx = p.x - C.x, ddy = p.y - C.y;
+                float dist = sqrtf(ddx * ddx + ddy * ddy);
+                int kind = marks[i].kind;
+                if (dist > R - 8.0f) {
+                    if (kind != 2 && kind != 3) continue; // boss/objective nempel tepi
+                    p.x = C.x + ddx / dist * (R - 10.0f);
+                    p.y = C.y + ddy / dist * (R - 10.0f);
+                }
+                switch (kind) {
+                    case 0: dl->AddCircleFilled(p, 4.5f, IM_COL32(235, 45, 45, 255)); break; // musuh
+                    case 1: dl->AddCircleFilled(p, 5.0f, IM_COL32(60, 230, 110, 255)); break; // npc
+                    case 2: { // boss: diamond magenta gede
+                        ImVec2 d[4] = {{p.x, p.y - 10}, {p.x + 8, p.y}, {p.x, p.y + 10}, {p.x - 8, p.y}};
+                        dl->AddConvexPolyFilled(d, 4, IM_COL32(255, 0, 200, 255));
+                        dl->AddPolyline(d, 4, IM_COL32(255,255,255,255), ImDrawFlags_Closed, 2.0f);
+                        break; }
+                    case 3: // objective: kuning ring
+                        dl->AddCircleFilled(p, 6.5f, IM_COL32(255, 215, 0, 255));
+                        dl->AddCircle(p, 9.5f, IM_COL32(255, 215, 0, 255), 20, 2.5f);
+                        break;
+                    case 4: dl->AddRectFilled(ImVec2(p.x - 5, p.y - 5), ImVec2(p.x + 5, p.y + 5),
+                                             IM_COL32(170, 105, 45, 255)); break; // pintu
+                    case 5: dl->AddRectFilled(ImVec2(p.x - 4.5f, p.y - 4.5f), ImVec2(p.x + 4.5f, p.y + 4.5f),
+                                             IM_COL32(40, 210, 235, 255)); break; // sign/dialog
+                    default: dl->AddCircleFilled(p, 4.5f, IM_COL32(255, 150, 30, 255)); break; // item
+                }
+            }
+            // Mario di tengah: panah arah hadap relatif kamera
+            float fx = sinf(myaw), fz = cosf(myaw);
+            float sx = fx * rx + fz * rz;
+            float sy = -(fx * cfx + fz * cfz);
+            float sl = sqrtf(sx * sx + sy * sy);
+            if (sl < 0.01f) { sx = 0; sy = -1; sl = 1; }
+            sx /= sl; sy /= sl;
+            ImVec2 tip(C.x + sx * 13.0f, C.y + sy * 13.0f);
+            ImVec2 bl(C.x - sy * 8.0f - sx * 7.0f, C.y + sx * 8.0f - sy * 7.0f);
+            ImVec2 br(C.x + sy * 8.0f - sx * 7.0f, C.y - sx * 8.0f - sy * 7.0f);
+            dl->AddTriangleFilled(tip, bl, br, IM_COL32(255, 40, 40, 255));
+            dl->AddTriangle(tip, bl, br, IM_COL32(255, 255, 255, 255), 2.0f);
+            dl->AddCircle(C, R, IM_COL32(235, 240, 245, 255), 64, 3.5f);
+            dl->AddCircle(C, R - 4.0f, IM_COL32(20, 30, 45, 160), 64, 2.0f);
+        }
+    }
     if (g_imgui_visible) {
         ImGui::SetNextWindowSize(ImVec2(900, 550), ImGuiCond_FirstUseEver);
         ImGui::Begin("SM64 Menu", &g_imgui_visible);

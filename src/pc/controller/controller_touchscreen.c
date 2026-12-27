@@ -103,10 +103,14 @@ static u32 s_tapStartFrame = 0;
 static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
     *x = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
     *y = 120.0f - CORRECT_TOUCH_Y(event->y) / 4.0f;
-    if (*x > 132.0f) *x = 132.0f;
-    if (*x < -132.0f) *x = -132.0f;
-    if (*y > 90.0f) *y = 90.0f;
-    if (*y < -90.0f) *y = -90.0f;
+    // Start menu: jarak geser kursor JANGAN dibatasi, biarin sejauh jari.
+    // File select tetap di-clamp area kursor bawaannya.
+    if (g_menuTouchMode != 1) {
+        if (*x > 132.0f) *x = 132.0f;
+        if (*x < -132.0f) *x = -132.0f;
+        if (*y > 90.0f) *y = 90.0f;
+        if (*y < -90.0f) *y = -90.0f;
+    }
 }
 struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLength) { struct Position z = {0, 0}; return z; } if (hasCustom[i]) return customPos[i]; return ControlElements[i].GetPos(); }
 
