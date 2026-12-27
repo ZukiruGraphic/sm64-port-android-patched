@@ -93,6 +93,7 @@ bool         configCameraMouse   = false;
 #endif
 bool         configSkipIntro     = 0;
 bool         configHUD           = true;
+bool         config60Fps         = true; // default ON, bisa dimatiin di ImGui Graphic
 float        configSensH         = 1.0f;
 extern int g_snapGrid;
 extern float g_gridSize;
@@ -113,6 +114,7 @@ static const struct ConfigOption options[] = {
     {.name = "hud",                  .type = CONFIG_TYPE_BOOL, .boolValue = &configHUD},
     {.name = "resolution_scale", .type = CONFIG_TYPE_UINT, .uintValue = &g_resolutionScale},
     {.name = "vsync",                .type = CONFIG_TYPE_BOOL, .boolValue = &configWindow.vsync},
+    {.name = "enable_60fps",         .type = CONFIG_TYPE_BOOL, .boolValue = &config60Fps},
     {.name = "texture_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configFiltering},
     {.name = "scaling_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configScalingFiltering},
     {.name = "analog_sens", .type = CONFIG_TYPE_FLOAT, .floatValue = &configAnalogSens},

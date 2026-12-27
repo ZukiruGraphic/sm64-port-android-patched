@@ -74,6 +74,13 @@ static double frame_time = 0.0; // set in init()
 // GetPerformanceFrequency
 static double perf_freq = 0.0;
 
+// Jarak antar RENDER, bukan antar tick logic. Tick tetep 30Hz;
+// mode 60fps render 2x per tick (asli + interpolasi), jadi 1/60.
+static void gfx_sdl_update_frame_time(void) {
+    if (perf_freq > 0.0)
+        frame_time = perf_freq / (config60Fps ? (2 * FRAMERATE) : FRAMERATE);
+}
+
 const SDL_Scancode windows_scancode_table[] = {
   /*  0                        1                            2                         3                            4                     5                            6                            7  */
   /*  8                        9                            A                         B                            C                     D                            E                            F  */
@@ -171,24 +178,56 @@ static int test_vsync(void) {
      * On SGI models, turning vsync off will help with framerate, but the best is 60fps patch.
      * The actual solution would be to render or copy the buffer to a texture
      * and then render that to the screen.*/
-    render_multiplier = (average + 15) / 30;
-    if (render_multiplier == 0)
+    // Layar 60Hz + 60fps: multiplier 1, karena produce_one_frame sendiri
+    // udah render 2x. Kalo tetep 2 kayak mode 30fps, 1 tick jadi
+    // 4x swap = stutter / setengah speed. Layar 120Hz: multiplier 2.
+    const int target = config60Fps ? 60 : 30;
+    render_multiplier = (int)((average + target / 2) / target);
+    if (render_multiplier < 1)
         render_multiplier = 1;
+    if (render_multiplier > 4)
+        render_multiplier = 4;
+    printf("display ~%.1fHz, target %dfps, render_multiplier %d\n", average, target, render_multiplier);
 
     return 1;
 #endif
 }
 
 static inline void gfx_sdl_set_vsync(const bool enabled) {
+    gfx_sdl_update_frame_time();
     if (enabled) {
         // try to detect refresh rate
         SDL_GL_SetSwapInterval(1);
+#ifdef __ANDROID__
+        // test_vsync di Android sekalian ngitung render_multiplier,
+        // jadi harus selalu dipanggil walau ada --syncframes.
+        const int vblanks = test_vsync();
+#else
         const int vblanks = gCLIOpts.SyncFrames ? (int)gCLIOpts.SyncFrames : test_vsync();
+#endif
         if (vblanks) {
-            printf("determined swap interval: %d\n", vblanks);
-            SDL_GL_SetSwapInterval(2);
+#ifdef __ANDROID__
+            // 60fps: tiap render cukup nunggu 1 vblank (2 render = 33ms).
+            // Dikunci 2 kayak dulu bikin 1 tick 66ms: game lambat,
+            // audio kehabisan buffer terus pecah. 30fps tetep 2.
+            const int swap_interval = config60Fps ? 1 : 2;
+            printf("determined swap interval: %d\n", swap_interval);
+            SDL_GL_SetSwapInterval(swap_interval);
             use_timer = false;
             return;
+#else
+            // vblanks = vblank per tick 30Hz. Mode 60fps render 2x,
+            // jadi per render setengahnya. Monitor 30Hz gak bisa 60fps,
+            // jatuh ke timer sync di bawah.
+            const int swap_interval = config60Fps ? vblanks / 2 : vblanks;
+            if (swap_interval >= 1 && (!config60Fps || vblanks % 2 == 0)) {
+                printf("determined swap interval: %d\n", swap_interval);
+                SDL_GL_SetSwapInterval(swap_interval);
+                use_timer = false;
+                return;
+            }
+            printf("refresh rate gak habis dibagi 60, falling back to timer sync\n");
+#endif
         } else {
             printf("could not determine swap interval, falling back to timer sync\n");
         }
@@ -269,7 +308,7 @@ static void gfx_sdl_init(const char *window_title) {
     gfx_sdl_set_fullscreen();
 
     perf_freq = SDL_GetPerformanceFrequency();
-    frame_time = perf_freq / FRAMERATE;
+    gfx_sdl_update_frame_time();
 
     for (size_t i = 0; i < sizeof(windows_scancode_table) / sizeof(SDL_Scancode); i++) {
         inverted_scancode_table[windows_scancode_table[i]] = i;
@@ -421,39 +460,30 @@ static void gfx_sdl_set_touchscreen_callbacks(void (*down)(void* event), void (*
 }
 
 static bool gfx_sdl_start_frame(void) {
-    static Uint32 last_time = 0;
-    bool ret = true;
-    Uint32 ticks = SDL_GetTicks();
-    if ((last_time == 0) || (last_time + 10000 < ticks))
-        last_time = ticks;
-    if (last_time + frame_time < ticks)
-        ret = false;
-    last_time += frame_time;
-    return ret;
+    // Dulu ini ngebandingin SDL_GetTicks() (milidetik) sama frame_time
+    // (tick performance counter, ~33 juta): hasilnya ngaco, frame bisa
+    // ke-drop acak. Frame ke-drop = gak ada swap = gak ada pacing,
+    // tick berikutnya langsung jalan: itu sumber stutter + speed naik.
+    // Pacing udah diurus swap interval / timer di swap_buffers_begin,
+    // jadi di sini selalu render.
+    return true;
 }
 
 static inline void sync_framerate_with_timer(void) {
-    static double last_time;
-    static double last_sec;
-    static int frames_since_last_sec;
+    // Deadline tetap per render. Cara lama ngitung rata-rata 1 detik:
+    // habis frame telat, frame berikutnya ngebut tanpa sleep buat
+    // ngejar rata-rata, gambarnya jadi judder dan audio gak rata.
+    // Di sini kalo telat lebih dari 1 frame, deadline di-reset,
+    // gak ada burst catch-up.
+    static double next_deadline = 0.0;
     const double now = SDL_GetPerformanceCounter();
-    frames_since_last_sec += 1;
-    if (last_time) {
-        const double elapsed = last_sec ? (now - last_sec) : (now - last_time);
-        if ((elapsed < frame_time && !last_sec) || (elapsed < frames_since_last_sec * frame_time && last_sec)) {
-            const double delay = last_sec ? frames_since_last_sec * frame_time - elapsed : frame_time - elapsed;
-            sys_sleep(delay / perf_freq * 1000000.0);
-            last_time = now + delay;
-        } else {
-            last_time = now;
-        }
-        if ((int64_t)(now / perf_freq) > (int64_t)(last_sec / perf_freq)) {
-            last_sec = last_time;
-            frames_since_last_sec = 0;
-        }
-    } else {
-        last_time = now;
+    if (next_deadline == 0.0 || now > next_deadline + frame_time) {
+        next_deadline = now + frame_time;
+        return;
     }
+    if (now < next_deadline)
+        sys_sleep((uint64_t)((next_deadline - now) / perf_freq * 1000000.0));
+    next_deadline += frame_time;
 }
 
 static void gfx_sdl_swap_buffers_begin(void) {

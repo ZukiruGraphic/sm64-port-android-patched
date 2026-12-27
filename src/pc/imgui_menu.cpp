@@ -200,6 +200,8 @@ void imgui_menu_frame() {
             }
             ImGui::Separator();
             if (ImGui::Checkbox("VSync", &configWindow.vsync)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save!
+            if (ImGui::Checkbox("60 FPS (Interpolasi)", &config60Fps)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save + pacing langsung diganti, gak perlu restart
+            ImGui::Text("Logic + audio tetep 30Hz, yang 60 cuma gambarnya.");
             if (ImGui::Button("Shaders")) { g_showShaderWindow = true; }
             ImGui::Text("Scaling Filtering");
             { const char* scalingFilters[] = { "Linear", "Nearest" }; int tmpScaling = (int)configScalingFiltering; if (ImGui::Combo("##scaling_filter", &tmpScaling, scalingFilters, 2)) { configScalingFiltering = (unsigned int)tmpScaling; configfile_save(configfile_name()); } }

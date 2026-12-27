@@ -28,6 +28,9 @@ extern u16 gAreaUpdateCounter;
 #define ANIM_TYPE_ROTATION              5
 
 void geo_process_node_and_siblings(struct GraphNode *firstNode);
+// 60fps interpolation helpers (definisi di rendering_graph_node.c)
+void interpolate_vectors(Vec3f res, Vec3f a, Vec3f b);
+void interpolate_vectors_s16(Vec3s res, Vec3s a, Vec3s b);
 void geo_process_root(struct GraphNodeRoot *node, Vp *b, Vp *c, s32 clearColor);
 
 #endif // RENDERING_GRAPH_NODE_H
