@@ -3379,21 +3379,63 @@ void update_camera(struct Camera *c) {
                 if (sCamEffDist < 0) sCamEffDist = dist;
                 f32 wantDist = dist;
                 Vec3f _rayOrig; vec3f_copy(_rayOrig, sMarioCamState->pos); _rayOrig[1] += 125.0f;
+                // Semantik kamera: surface NO_CAM_COLLISION di-skip, CAMERA_BOUNDARY ikut dihitung
+                s16 _prevCamCheck = gCheckingSurfaceCollisionsForCamera;
+                gCheckingSurfaceCollisionsForCamera = TRUE;
                 for (f32 d = 20.0f; d <= dist; d += 20.0f) {
                     Vec3f tp; vec3f_set_dist_and_angle(_rayOrig, tp, d, pitch, yaw);
                     Vec3f _before; vec3f_copy(_before, tp);
                     collide_with_walls(tp, 10.0f, 40.0f);
                     int _hit = 0;
                     int _wallHit = 0; if (tp[0] != _before[0] || tp[1] != _before[1] || tp[2] != _before[2]) { _hit = 1; _wallHit = 1; }
-                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 100.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl - 130.0f) _hit = 1; }
+                    // GROUND: cari lantai dari 200 di atas titik jalur, hit kalau titik udah
+                    // kurang dari 40 di atas lantai (sebelum nembus). Cara lama mustahil
+                    // ke-trigger: find_floor dari tp+100 cuma bisa nemu lantai <= tp+100,
+                    // syaratnya tp < lantai-130, jadi ground gak pernah dianggap nabrak.
+                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f) _hit = 1; }
                     { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 100.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce - 35.0f) _hit = 1; }
-                    if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 20.0f; if (wantDist < 80.0f) wantDist = 80.0f; break; }
+                    if (_wallHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; if (wantDist < 50.0f) wantDist = 50.0f; break; }
                 }
+                // RAYCAST OCCLUSION: segitiga pertama yang dipotong garis fokus -> kamera
+                // (ground/tembok/atap sama rata), jarak dipotong sebelum titik potongnya.
+                // Ini yang nangkep ground miring / tepi platform yang lolos dari cek titik.
+                {
+                    Vec3f _wantPos, _dir, _hitPos;
+                    struct Surface *_surf = NULL;
+                    vec3f_set_dist_and_angle(_rayOrig, _wantPos, dist, pitch, yaw);
+                    vec3f_dif(_dir, _wantPos, _rayOrig);
+                    find_surface_on_ray(_rayOrig, _dir, &_surf, _hitPos);
+                    if (_surf != NULL) {
+                        f32 _hitDist = vec3f_length(_dir) > 0.0f
+                            ? sqrtf((_hitPos[0]-_rayOrig[0])*(_hitPos[0]-_rayOrig[0])
+                                  + (_hitPos[1]-_rayOrig[1])*(_hitPos[1]-_rayOrig[1])
+                                  + (_hitPos[2]-_rayOrig[2])*(_hitPos[2]-_rayOrig[2]))
+                            : dist;
+                        if (_hitDist - 35.0f < wantDist) {
+                            wantDist = _hitDist - 35.0f;
+                            if (wantDist < 50.0f) wantDist = 50.0f;
+                        }
+                    }
+                }
+                gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
                 if (wantDist < sCamEffDist) sCamEffDist = wantDist;
                 else { sCamEffDist += (wantDist - sCamEffDist) * 0.12f; if (sCamEffDist > wantDist) sCamEffDist = wantDist; }
                 dist = sCamEffDist;
             }
             vec3f_set_dist_and_angle(c->focus, c->pos, dist, pitch, yaw);
+            // CLAMP AKHIR: kamera gak boleh di bawah lantai / di atas atap di posisinya
+            // sendiri, apa pun hasil ray di atas (mis. jarak minimum masih nembus ground).
+            {
+                s16 _prevCamCheck = gCheckingSurfaceCollisionsForCamera;
+                gCheckingSurfaceCollisionsForCamera = TRUE;
+                struct Surface *_sf = NULL;
+                f32 _fl = find_floor(c->pos[0], c->pos[1] + 200.0f, c->pos[2], &_sf);
+                if (_fl != -11000.0f && c->pos[1] < _fl + 35.0f) c->pos[1] = _fl + 35.0f;
+                struct Surface *_sc = NULL;
+                f32 _ce = find_ceil(c->pos[0], c->pos[1] - 100.0f, c->pos[2], &_sc);
+                if (_ce != -11000.0f && c->pos[1] > _ce - 35.0f) c->pos[1] = _ce - 35.0f;
+                gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
+            }
             vec3f_copy(gLakituState.pos, c->pos);
             vec3f_copy(gLakituState.goalPos, c->pos);
             vec3f_copy(gLakituState.focus, c->focus);
