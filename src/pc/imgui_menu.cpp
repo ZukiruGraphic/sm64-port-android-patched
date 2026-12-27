@@ -306,8 +306,9 @@ void imgui_menu_frame() {
         char fpsBuf[32];
         snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f", ImGui::GetIO().Framerate);
         ImDrawList* dl = ImGui::GetForegroundDrawList();
-        dl->AddRectFilled(ImVec2(16, 16), ImVec2(150, 58), IM_COL32(0, 0, 0, 160), 8.0f);
-        dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(28, 22), IM_COL32(80, 255, 120, 255), fpsBuf);
+        // Padding kiri gede: jangan mepet tepi, teks ketutupan sudut bezel HP.
+        dl->AddRectFilled(ImVec2(72, 28), ImVec2(214, 74), IM_COL32(0, 0, 0, 160), 8.0f);
+        dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(88, 36), IM_COL32(80, 255, 120, 255), fpsBuf);
     }
     if (g_imgui_visible) {
         ImGui::SetNextWindowSize(ImVec2(900, 550), ImGuiCond_FirstUseEver);
