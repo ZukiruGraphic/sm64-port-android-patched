@@ -3414,7 +3414,7 @@ void update_camera(struct Camera *c) {
                     // kurang dari 40 di atas lantai (sebelum nembus). Cara lama mustahil
                     // ke-trigger: find_floor dari tp+100 cuma bisa nemu lantai <= tp+100,
                     // syaratnya tp < lantai-130, jadi ground gak pernah dianggap nabrak.
-                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f && _f != gMarioState->floor && tp[1] > _fl - 160.0f) { _hit = 1; _groundHit = 1; } } // dek jembatan yg Mario injak / platform yg kamera lewat di bawahnya bukan ground: jangan cap/lift kamera
+                    { struct Surface *_f = NULL; f32 _fl = find_floor(tp[0], tp[1] + 200.0f, tp[2], &_f); if (_fl != -11000.0f && tp[1] < _fl + 40.0f) { _hit = 1; _groundHit = 1; } } // ground di bridge JANGAN diabaikan, yg diabaikan cuma hitbox wall tepinya
                     // ATAP kayak TEMBOK: boleh nembus dikit (~60) kayak vanilla, baru
                     // dianggap nabrak kalau udah jauh di atas atap.
                     { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 200.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce + 60.0f && _ce > sMarioCamState->pos[1] + 60.0f) { _hit = 1; _ceilHit = 1; } } // bawah dek jembatan bukan atap
@@ -3433,8 +3433,7 @@ void update_camera(struct Camera *c) {
                     vec3f_dif(_dir, _wantPos, _rayOrig);
                     find_surface_on_ray(_rayOrig, _dir, &_surf, _hitPos);
                     if (_surf != NULL && _surf->normal.y > 0.5f
-                        && _surf != gMarioState->floor
-                        && _hitPos[1] < sMarioCamState->pos[1] - 40.0f) { // dek jembatan yg Mario injak bukan ground
+                        && _hitPos[1] < _rayOrig[1] - 80.0f) {
                         f32 _hitDist = vec3f_length(_dir) > 0.0f
                             ? sqrtf((_hitPos[0]-_rayOrig[0])*(_hitPos[0]-_rayOrig[0])
                                   + (_hitPos[1]-_rayOrig[1])*(_hitPos[1]-_rayOrig[1])
@@ -3461,7 +3460,7 @@ void update_camera(struct Camera *c) {
                 struct Surface *_sf = NULL;
                 f32 _fl = find_floor(c->pos[0], c->pos[1] + 200.0f, c->pos[2], &_sf);
                 if (_fl != -11000.0f && c->pos[1] < _fl + 35.0f
-                    && _sf != gMarioState->floor && c->pos[1] > _fl - 160.0f) { c->pos[1] = _fl + 35.0f; _groundOccluded = 1; }
+                    ) { c->pos[1] = _fl + 35.0f; _groundOccluded = 1; }
                 struct Surface *_sc = NULL;
                 f32 _ce = find_ceil(c->pos[0], c->pos[1] - 200.0f, c->pos[2], &_sc);
                 if (_ce != -11000.0f && c->pos[1] > _ce + 60.0f) c->pos[1] = _ce + 60.0f;

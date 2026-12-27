@@ -139,6 +139,8 @@ void imgui_show_toast(const char *text) {
     sToastTimer = 3.0f;
 }
 bool imgui_menu_is_visible() { return g_imgui_visible; }
+static bool g_showHitboxes = false;
+static bool g_showFps = false;
 
 void imgui_menu_frame() {
     // HAPUS SAVESTATE: savestate_tick dihapus
@@ -300,6 +302,99 @@ void imgui_menu_frame() {
             dl->AddCircle(C, R - 4.0f, IM_COL32(20, 30, 45, 160), 64, 2.0f);
         }
     }
+
+    if (g_showFps) {
+        char fpsBuf[32];
+        snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f", ImGui::GetIO().Framerate);
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        dl->AddRectFilled(ImVec2(16, 16), ImVec2(150, 58), IM_COL32(0, 0, 0, 160), 8.0f);
+        dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(28, 22), IM_COL32(80, 255, 120, 255), fpsBuf);
+    }
+    if (g_showHitboxes) {
+        struct HitboxTri { float v[3][3]; int kind; };
+        struct HitboxObj { float x, y, z, r, h; int kind; };
+        extern int minimap_active(float*, float*, float*, float*, float*, float*);
+        extern void minimap_camera(float*, float*);
+        extern int minimap_get_hitbox_tris(HitboxTri*, int, float, float, float);
+        extern int minimap_get_hitbox_objs(HitboxObj*, int);
+        extern int g_menuTouchMode;
+        extern unsigned int g_menuTouchModeFrame, gGlobalTimer;
+        ImVec2 disp = ImGui::GetIO().DisplaySize;
+        ImDrawList* dl = ImGui::GetForegroundDrawList();
+        // Hitbox MENU: kotak kepala Mario title + area kursor file select
+        if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) {
+            float aspect = disp.x / disp.y;
+            auto menuPt = [&](float mx, float my) {
+                return ImVec2(disp.x * 0.5f + mx / (240.0f * aspect) * disp.x,
+                              disp.y * 0.5f - my / 240.0f * disp.y);
+            };
+            if (g_menuTouchMode == 1) {
+                dl->AddRect(menuPt(-78, 90), menuPt(78, -70), IM_COL32(255, 60, 60, 255), 0, 0, 3.0f);
+                dl->AddText(menuPt(-78, 98), IM_COL32(255, 60, 60, 255), "HEAD HITBOX");
+            } else {
+                dl->AddRect(menuPt(-132, 90), menuPt(132, -90), IM_COL32(60, 220, 255, 255), 0, 0, 3.0f);
+                dl->AddText(menuPt(-132, 98), IM_COL32(60, 220, 255, 255), "CURSOR AREA");
+            }
+        }
+        float mx, my, mz, cfx, cfz, myaw;
+        if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
+            float camPos[3], camFoc[3];
+            minimap_camera(camPos, camFoc);
+            float fwd[3] = {camFoc[0]-camPos[0], camFoc[1]-camPos[1], camFoc[2]-camPos[2]};
+            float fl = sqrtf(fwd[0]*fwd[0] + fwd[1]*fwd[1] + fwd[2]*fwd[2]);
+            if (fl < 1.0f) fl = 1.0f;
+            fwd[0] /= fl; fwd[1] /= fl; fwd[2] /= fl;
+            float right[3] = {fwd[2], 0.0f, -fwd[0]};
+            float rl = sqrtf(right[0]*right[0] + right[2]*right[2]);
+            if (rl < 0.01f) { right[0] = 1; right[2] = 0; rl = 1; }
+            right[0] /= rl; right[2] /= rl;
+            float up[3] = { right[1]*fwd[2]-right[2]*fwd[1],
+                            right[2]*fwd[0]-right[0]*fwd[2],
+                            right[0]*fwd[1]-right[1]*fwd[0] };
+            float focal = disp.y * 0.5f / tanf(22.5f * 3.14159265f / 180.0f);
+            auto proj = [&](float x, float y, float z, ImVec2 &out) {
+                float d[3] = {x-camPos[0], y-camPos[1], z-camPos[2]};
+                float cz = d[0]*fwd[0] + d[1]*fwd[1] + d[2]*fwd[2];
+                if (cz < 30.0f) return false;
+                float cx = d[0]*right[0] + d[1]*right[1] + d[2]*right[2];
+                float cy = d[0]*up[0] + d[1]*up[1] + d[2]*up[2];
+                out = ImVec2(disp.x * 0.5f + cx / cz * focal,
+                             disp.y * 0.5f - cy / cz * focal);
+                return true;
+            };
+            static HitboxTri htris[8192];
+            int nT = minimap_get_hitbox_tris(htris, 8192, mx, mz, 3500.0f);
+            for (int i = 0; i < nT; i++) {
+                ImVec2 pts[3]; bool ok = true;
+                for (int k = 0; k < 3; k++)
+                    if (!proj(htris[i].v[k][0], htris[i].v[k][1], htris[i].v[k][2], pts[k])) ok = false;
+                if (!ok) continue;
+                ImU32 col = htris[i].kind == 1 ? IM_COL32(255, 70, 70, 200)
+                          : htris[i].kind == 2 ? IM_COL32(255, 220, 60, 160)
+                          : htris[i].kind == 3 ? IM_COL32(255, 0, 220, 220)
+                          : IM_COL32(60, 255, 120, 160);
+                dl->AddTriangle(pts[0], pts[1], pts[2], col, 1.5f);
+            }
+            static HitboxObj hobjs[512];
+            int nO = minimap_get_hitbox_objs(hobjs, 512);
+            for (int i = 0; i < nO; i++) {
+                ImVec2 cBot, cTop;
+                if (!proj(hobjs[i].x, hobjs[i].y, hobjs[i].z, cBot)) continue;
+                if (!proj(hobjs[i].x, hobjs[i].y + hobjs[i].h, hobjs[i].z, cTop)) continue;
+                ImVec2 eBot, eTop;
+                proj(hobjs[i].x + hobjs[i].r, hobjs[i].y, hobjs[i].z, eBot);
+                float radPx = fabsf(eBot.x - cBot.x);
+                if (radPx < 3.0f) radPx = 3.0f;
+                ImU32 col = hobjs[i].kind == 8 ? IM_COL32(255, 255, 255, 255)
+                          : hobjs[i].kind == 6 ? IM_COL32(255, 180, 40, 255)
+                          : IM_COL32(60, 200, 255, 255);
+                dl->AddEllipse(cBot, ImVec2(radPx, radPx * 0.35f), col, 0, 24, 2.0f);
+                dl->AddEllipse(cTop, ImVec2(radPx, radPx * 0.35f), col, 0, 24, 2.0f);
+                dl->AddLine(ImVec2(cBot.x - radPx, cBot.y), ImVec2(cTop.x - radPx, cTop.y), col, 2.0f);
+                dl->AddLine(ImVec2(cBot.x + radPx, cBot.y), ImVec2(cTop.x + radPx, cTop.y), col, 2.0f);
+            }
+        }
+    }
     if (g_imgui_visible) {
         ImGui::SetNextWindowSize(ImVec2(900, 550), ImGuiCond_FirstUseEver);
         ImGui::Begin("SM64 Menu", &g_imgui_visible);
@@ -340,6 +435,7 @@ void imgui_menu_frame() {
             }
             ImGui::Separator();
             if (ImGui::Checkbox("VSync", &configWindow.vsync)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save!
+            ImGui::Checkbox("Show FPS", &g_showFps);
             if (ImGui::Checkbox("60 FPS (Interpolasi)", &config60Fps)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save + pacing langsung diganti, gak perlu restart
             ImGui::Text("Logic + audio tetep 30Hz, yang 60 cuma gambarnya.");
             if (ImGui::Button("Shaders")) { g_showShaderWindow = true; }
@@ -500,6 +596,8 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::Separator();
             ImGui::Text("SM64 Port Android + ImGui");
             ImGui::Text("FPS: %.1f", ImGui::GetIO().Framerate);
+            if (ImGui::Button(g_showHitboxes ? "Hide Hitbox" : "Show Hitbox")) g_showHitboxes = !g_showHitboxes;
+            ImGui::Text("Hitbox: menu, objek, platform, entitas, item");
             if (ImGui::Button("Close Menu")) g_imgui_visible = false;
         } else if (g_tab == 5) {
             ImGui::Text("Debug");
