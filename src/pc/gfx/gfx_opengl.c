@@ -977,7 +977,7 @@ static void post_compute_needs(unsigned int mask) {
     }
     if (s_needsPrevLow) s_needsLow = 1; // history butuh blur frame ini juga
 }
-// blur Kawase: 1/8 resolusi, 4 iterasi, radius gede (~64px di 1080p), alpha di-boost di pass akhir
+// blur Kawase: 1/8 resolusi, 5 iterasi, radius jauh (~110px di 1080p), alpha di-boost di pass akhir
 static void post_blur_ensure(int w, int h) {
     if (s_blurFBO[0] && s_blurW == w && s_blurH == h) return;
     for (int i = 0; i < 3; i++) {
@@ -1025,12 +1025,12 @@ static void post_blur_run(void) {
     s_prevLowTex = s_blurTex[(s_blurCur + 2) % 3];
     s_prevLowTex1 = s_blurTex[(s_blurCur + 1) % 3];
     s_lowW = bw; s_lowH = bh;
-    static const float offs[4] = { 0.5f, 1.5f, 2.5f, 3.5f };
+    static const float offs[5] = { 0.5f, 1.5f, 2.5f, 3.5f, 5.5f };
     GLuint srcTex = s_resTex;
     glDisable(GL_DEPTH_TEST); glDisable(GL_SCISSOR_TEST); glDisable(GL_BLEND);
     glUseProgram(s_blurProg);
-    for (int i = 0; i < 4; i++) {
-        int toTmp = (i % 2 == 0);
+    for (int i = 0; i < 5; i++) {
+        int toTmp = ((4 - i) % 2 == 1); // iterasi terakhir selalu mendarat di FBO cur
         glBindFramebuffer(GL_FRAMEBUFFER, toTmp ? s_blurTmpFBO : s_blurFBO[s_blurCur]);
         glViewport(0, 0, bw, bh);
         glActiveTexture(GL_TEXTURE0); glBindTexture(GL_TEXTURE_2D, srcTex);
@@ -1038,7 +1038,7 @@ static void post_blur_run(void) {
         if ((l = post_loc(s_blurProg, LOC_UTEX)) >= 0) glUniform1i(l, 0);
         if ((l = post_loc(s_blurProg, LOC_UOFFSET)) >= 0)
             glUniform2f(l, offs[i] / (float)bw, offs[i] / (float)bh);
-        if ((l = post_loc(s_blurProg, LOC_UBOOST)) >= 0) glUniform1f(l, i == 3 ? 1.0f : 0.0f);
+        if ((l = post_loc(s_blurProg, LOC_UBOOST)) >= 0) glUniform1f(l, i == 4 ? 1.0f : 0.0f);
         post_draw_quad(s_blurProg);
         srcTex = toTmp ? s_blurTmpTex : s_blurTex[s_blurCur];
     }
