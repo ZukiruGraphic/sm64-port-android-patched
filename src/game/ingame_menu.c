@@ -112,6 +112,7 @@ s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
 // Log dialog: semua dialog yang muncul disimpan berurutan buat
 // ditampilin di menu ImGui gaya aplikasi chat.
+s32 gBackClosePause = 0; // back sistem minta pause menu ditutup
 char gDialogLogText[256][384];
 char gDialogLogName[256][32];
 s32 gDialogLogIcon[256]; // 0 NPC, 1 Lakitu, 2 Peach, 3 papan, 4 boss
@@ -2795,9 +2796,11 @@ s16 render_pause_courses_and_castle(void) {
             if (gPlayer3Controller->buttonPressed & (A_BUTTON | Z_TRIG | START_BUTTON))
 #else
             if (gPlayer3Controller->buttonPressed & A_BUTTON
-             || gPlayer3Controller->buttonPressed & START_BUTTON)
+             || gPlayer3Controller->buttonPressed & START_BUTTON
+             || gBackClosePause)
 #endif
             {
+                gBackClosePause = 0;
                 level_set_transition(0, 0);
                 play_sound(SOUND_MENU_PAUSE_2, gDefaultSoundArgs);
                 gDialogBoxState = DIALOG_STATE_OPENING;
@@ -2822,9 +2825,11 @@ s16 render_pause_courses_and_castle(void) {
             if (gPlayer3Controller->buttonPressed & (A_BUTTON | Z_TRIG | START_BUTTON))
 #else
             if (gPlayer3Controller->buttonPressed & A_BUTTON
-             || gPlayer3Controller->buttonPressed & START_BUTTON)
+             || gPlayer3Controller->buttonPressed & START_BUTTON
+             || gBackClosePause)
 #endif
             {
+                gBackClosePause = 0;
                 level_set_transition(0, 0);
                 play_sound(SOUND_MENU_PAUSE_2, gDefaultSoundArgs);
                 gMenuMode = -1;

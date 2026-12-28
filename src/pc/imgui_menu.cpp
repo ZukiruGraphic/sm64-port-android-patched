@@ -149,9 +149,8 @@ void imgui_menu_process_event(void *ev) {
         if (g_showShaderWindow) { g_showShaderWindow = false; return; }
         if (g_showDialogLog) { g_showDialogLog = false; return; }
         if (g_imgui_visible) { g_imgui_visible = false; return; }
-        { extern short gPauseScreenMode;
-          extern void touchscreen_pulse_button(int);
-          if (gPauseScreenMode != 0) touchscreen_pulse_button(0x1000); } // START_BUTTON
+        { extern int gBackClosePause;
+          gBackClosePause = 1; } // pause screen yang konsumsi
         return;
     }
     if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
