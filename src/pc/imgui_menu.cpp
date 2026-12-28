@@ -44,6 +44,7 @@ extern "C" int gameplay_active(void);
 static SDL_FingerID s_actFinger[3] = {(SDL_FingerID)-1, (SDL_FingerID)-1, (SDL_FingerID)-1}; // ID jari pertama bisa 0!
 static const int kActMask[3] = {0x8000, 0x4000, 0x2000};
 static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r);
+static float hud_right_padding(ImVec2 disp);
 extern "C" float g_camDragPitch = 0.0f;
 extern float configSensH;
 extern float configSensV;
@@ -298,12 +299,19 @@ void imgui_menu_process_event(void *ev) {
     ImGui_ImplSDL2_ProcessEvent(event);
 }
 
-// Tombol aksi A/B/Z kanan bawah (gameplay saja).
+// Tombol aksi A/B/Z kanan bawah (gameplay saja). Cluster digeser agak
+// ke tengah: tepi kanan cluster (tombol A) dan tepi bawah cluster
+// (tombol B) sama-sama inset hud_right_padding() dari tepi layar,
+// padding yang sama kayak minimap + tombol settings. Susunan relatif
+// A/B/Z dan ukurannya persis kayak sebelumnya, cuma cluster-nya yang
+// ditranslasi. Fungsi ini satu-satunya sumber posisi: gambar tombol
+// dan hit-test sentuhan dua-duanya lewat sini, jadi selalu sinkron.
 static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r) {
     float base = disp.y * 0.085f;
-    if (i == 0) { *c = ImVec2(disp.x - base * 1.15f, disp.y - base * 1.5f); *r = base; }
-    else if (i == 1) { *c = ImVec2(disp.x - base * 3.1f, disp.y - base * 0.95f); *r = base * 0.82f; }
-    else { *c = ImVec2(disp.x - base * 2.9f, disp.y - base * 2.9f); *r = base * 0.82f; }
+    float pad = hud_right_padding(disp);
+    if (i == 0) { *c = ImVec2(disp.x - pad - base, disp.y - pad - base * 1.37f); *r = base; }
+    else if (i == 1) { *c = ImVec2(disp.x - pad - base * 2.95f, disp.y - pad - base * 0.82f); *r = base * 0.82f; }
+    else { *c = ImVec2(disp.x - pad - base * 2.75f, disp.y - pad - base * 2.77f); *r = base * 0.82f; }
 }
 static float minimap_radius(ImVec2 disp) {
     float R = disp.y * 0.16f;
@@ -317,9 +325,10 @@ static float gear_radius(ImVec2 disp) {
     if (R > 52.0f) R = 52.0f;
     return R;
 }
-// Padding kanan HUD Lakitu (kamera+Lakitu kanan bawah): glyph kedua di
-// right-38 lebar 16 unit HUD, jadi jarak ke tepi kanan = 22 dari 240
-// unit tinggi layar. Minimap + gear pakai jarak kanan yang sama.
+// Padding kanan HUD: 22 dari 240 unit tinggi layar (dulu jarak glyph
+// kamera/Lakitu ke tepi kanan sebelum HUD itu pindah ke bawah star
+// count). Minimap, gear/settings, dan cluster tombol aksi A/B/Z
+// (kanan + bawah) pakai padding yang sama.
 static float hud_right_padding(ImVec2 disp) {
     return disp.y * (22.0f / 240.0f);
 }
@@ -330,7 +339,7 @@ static float minimap_top_padding(ImVec2 disp) {
     return disp.y * (7.5f / 240.0f);
 }
 static ImVec2 gear_center(ImVec2 disp) {
-    // Tombol setting di bawah minimap, padding kanan sama HUD Lakitu,
+    // Tombol setting di bawah minimap, padding kanan hud_right_padding,
     // jarak 14dp di bawah minimap (FontGlobalScale ~ faktor dp).
     float R = gear_radius(disp);
     float mapBottom = minimap_top_padding(disp) + minimap_radius(disp) * 2.0f;
@@ -562,7 +571,7 @@ void imgui_menu_frame() {
         if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
             float R = minimap_radius(disp);
-            // Kanan atas: padding atas = 1/2 star/life, kanan = HUD Lakitu.
+            // Kanan atas: padding atas = 1/2 star/life, kanan = hud_right_padding.
             ImVec2 C(disp.x - R - hud_right_padding(disp),
                      R + minimap_top_padding(disp));
             const float WORLD_R = 5200.0f;

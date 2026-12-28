@@ -407,8 +407,16 @@ void render_hud_camera_status(void) {
     s32 y;
 
     cameraLUT = segmented_to_virtual(&main_hud_camera_lut);
-    x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(54);
-    y = 205;
+    // Di bawah star count, sejajar kiri sama glyph bintang
+    // (render_hud_stars: x = RIGHT_EDGE(150), y print HUD_TOP_Y).
+    // render_hud_tex_lut pakai koordinat texture-rect dari atas,
+    // beda sama print_text yang rect-nya 224 - y: glyph star nempel
+    // di y rect 15..31, jadi kamera di 224 - HUD_TOP_Y + 24 = 39
+    // (gap 8 di bawah star; panah C-up di y - 8 = 31 persis nempel
+    // bawah star, tidak nabrak). Pasangan glyph lebar 32 berakhir
+    // di RIGHT_EDGE(118), jauh di kiri minimap kanan atas.
+    x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150);
+    y = 224 - HUD_TOP_Y + 24;
 
     if (sCameraHUD.status == CAM_STATUS_NONE) {
         return;
