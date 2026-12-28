@@ -8,6 +8,7 @@
 #include "game_init.h"
 #include "interaction.h"
 #include "mario_step.h"
+#include "pc/cheats.h"
 
 static s16 sMovingSandSpeeds[] = { 12, 8, 4, 0 };
 
@@ -275,6 +276,10 @@ static s32 perform_ground_quarter_step(struct MarioState *m, Vec3f nextPos) {
     m->wall = upperWall;
 
     if (floor == NULL) {
+        if (Cheats.NoClip) {
+            vec3f_copy(m->pos, nextPos);
+            return GROUND_STEP_LEFT_GROUND;
+        }
         return GROUND_STEP_HIT_WALL_STOP_QSTEPS;
     }
 
@@ -285,7 +290,7 @@ static s32 perform_ground_quarter_step(struct MarioState *m, Vec3f nextPos) {
     }
 
     if (nextPos[1] > floorHeight + 100.0f) {
-        if (nextPos[1] + 160.0f >= ceilHeight) {
+        if (!Cheats.NoClip && nextPos[1] + 160.0f >= ceilHeight) {
             return GROUND_STEP_HIT_WALL_STOP_QSTEPS;
         }
 
@@ -295,8 +300,16 @@ static s32 perform_ground_quarter_step(struct MarioState *m, Vec3f nextPos) {
         return GROUND_STEP_LEFT_GROUND;
     }
 
-    if (floorHeight + 160.0f >= ceilHeight) {
+    if (!Cheats.NoClip && floorHeight + 160.0f >= ceilHeight) {
         return GROUND_STEP_HIT_WALL_STOP_QSTEPS;
+    }
+    // NoClip: jangan snap naik ke lantai curam/dinding, tetap di
+    // ketinggian sekarang; ground datar tetap diinjak.
+    if (Cheats.NoClip && floorHeight > nextPos[1] + 100.0f) {
+        vec3f_copy(m->pos, nextPos);
+        m->floor = floor;
+        m->floorHeight = floorHeight;
+        return GROUND_STEP_LEFT_GROUND;
     }
 
     vec3f_set(m->pos, nextPos[0], floorHeight, nextPos[2]);

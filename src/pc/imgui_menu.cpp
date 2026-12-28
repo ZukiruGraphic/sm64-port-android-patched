@@ -39,6 +39,11 @@ static float sToastTimer = 0;
 // Free cam drag - langsung ke game, bukan cheat
 // Kamera tetep bisa digeser walau ImGui kebuka, buat debug rendering
 extern "C" float g_camDragYaw = 0.0f;
+extern "C" void touchscreen_set_held(int button, int down);
+extern "C" int gameplay_active(void);
+static SDL_FingerID s_actFinger[3] = {0, 0, 0};
+static const int kActMask[3] = {0x8000, 0x4000, 0x2000};
+static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r);
 extern "C" float g_camDragPitch = 0.0f;
 extern float configSensH;
 extern float configSensV;
@@ -225,6 +230,27 @@ void imgui_menu_process_event(void *ev) {
 
         // Free cam: drag jari di area game = muter kamera, cuma pas
         // menu ImGui TERTUTUP (menu kebuka ditangani di atas).
+        // Tombol aksi A/B/Z: jari di lingkaran = tombol ditahan.
+        { extern int gameplay_active(void);
+          if (gameplay_active()) {
+              ImVec2 disp((float)w, (float)h);
+              for (int i = 0; i < 3; i++) {
+                  ImVec2 c; float r;
+                  action_button_pos(disp, i, &c, &r);
+                  float px = event->tfinger.x * w, py = event->tfinger.y * h;
+                  float ddx = px - c.x, ddy = py - c.y;
+                  if (event->type == SDL_FINGERDOWN && ddx * ddx + ddy * ddy <= r * r * 1.44f) {
+                      s_actFinger[i] = event->tfinger.fingerId;
+                      touchscreen_set_held(kActMask[i], 1);
+                      return;
+                  }
+                  if (event->type == SDL_FINGERUP && s_actFinger[i] == event->tfinger.fingerId) {
+                      s_actFinger[i] = 0;
+                      touchscreen_set_held(kActMask[i], 0);
+                      return;
+                  }
+              }
+          } }
         extern int g_editButtonMode;
         { extern short gMenuMode;
           if (gMenuMode == 1) { // pause menu: kamera mati, drag buat scroll item
@@ -267,6 +293,13 @@ void imgui_menu_process_event(void *ev) {
     ImGui_ImplSDL2_ProcessEvent(event);
 }
 
+// Tombol aksi A/B/Z kanan bawah (gameplay saja).
+static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r) {
+    float base = disp.y * 0.085f;
+    if (i == 0) { *c = ImVec2(disp.x - base * 1.15f, disp.y - base * 1.5f); *r = base; }
+    else if (i == 1) { *c = ImVec2(disp.x - base * 3.1f, disp.y - base * 0.95f); *r = base * 0.82f; }
+    else { *c = ImVec2(disp.x - base * 2.9f, disp.y - base * 2.9f); *r = base * 0.82f; }
+}
 static float minimap_radius(ImVec2 disp) {
     float R = disp.y * 0.16f;
     if (R < 90.0f) R = 90.0f;
@@ -1146,7 +1179,20 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-file_text
         if (hoverLog && ImGui::IsMouseClicked(0)) g_showDialogLog = true;
         }
-        skip_log_button:;
+            // Tombol aksi A/B/Z.
+        if (gameplay_active()) {
+            const char *labels[3] = {"A", "B", "Z"};
+            for (int i = 0; i < 3; i++) {
+                ImVec2 c; float r;
+                action_button_pos(io.DisplaySize, i, &c, &r);
+                bool down = s_actFinger[i] != 0;
+                dl->AddCircleFilled(c, r, down ? IM_COL32(90, 170, 255, 200) : IM_COL32(20, 30, 50, 150), 48);
+                dl->AddCircle(c, r, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+                ImVec2 ts = ImGui::CalcTextSize(labels[i]);
+                dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), labels[i]);
+            }
+        }
+    skip_log_button:;
     }
     // Item langsung lepas pas jari diangkat, tapi HARUS sesudah semua
     // widget memproses release frame ini (klik button kepicu pas

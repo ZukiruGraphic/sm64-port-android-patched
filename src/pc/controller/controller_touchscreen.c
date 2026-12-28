@@ -107,6 +107,12 @@ void touchscreen_pulse_button(int button) {
     s_skipButtonPulse = button;
     s_pulseFrames = 6; // tahan beberapa read biar logic tick kebagian
 }
+// Tombol aksi yang ditahan jari (A/B/Z dari HUD ImGui).
+static int s_heldButtons = 0;
+void touchscreen_set_held(int button, int down) {
+    if (down) s_heldButtons |= button;
+    else s_heldButtons &= ~button;
+}
 static int s_tapFinger = 0;
 // Cutscene/dialog aktif: flag di-refresh tiap tick mario_execute_cutscene_action.
 extern int gameplay_active(void);
@@ -400,6 +406,7 @@ static void touchscreen_read(OSContPad *pad) {
         pad->button |= s_skipButtonPulse;
         if (--s_pulseFrames <= 0) s_skipButtonPulse = 0;
     }
+    pad->button |= s_heldButtons;
     if (s_moveFinger != 0) {
         float dx = s_moveCurX - s_moveOriginX;
         float dy = s_moveCurY - s_moveOriginY;
