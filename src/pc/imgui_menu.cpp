@@ -197,12 +197,18 @@ static float gear_radius(ImVec2 disp) {
     if (R > 52.0f) R = 52.0f;
     return R;
 }
+// Padding kanan HUD Lakitu (kamera+Lakitu kanan bawah): glyph kedua di
+// right-38 lebar 16 unit HUD, jadi jarak ke tepi kanan = 22 dari 240
+// unit tinggi layar. Minimap + gear pakai jarak kanan yang sama.
+static float hud_right_padding(ImVec2 disp) {
+    return disp.y * (22.0f / 240.0f);
+}
 static ImVec2 gear_center(ImVec2 disp) {
-    // Tombol setting di bawah minimap: minimap mentok kanan atas
-    // padding 8px, gear rata kanan padding 8px, jarak 8px di bawahnya.
+    // Tombol setting di bawah minimap, padding kanan sama HUD Lakitu,
+    // jarak 8px di bawah minimap.
     float R = gear_radius(disp);
     float mapBottom = 8.0f + minimap_radius(disp) * 2.0f;
-    return ImVec2(disp.x - R - 8.0f, mapBottom + 8.0f + R);
+    return ImVec2(disp.x - R - hud_right_padding(disp), mapBottom + 8.0f + R);
 }
 bool imgui_wants_capture() {
     ImGuiIO &io = ImGui::GetIO();
@@ -264,8 +270,8 @@ void imgui_menu_frame() {
         if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
             float R = minimap_radius(disp);
-            // Mentok kanan atas, padding 8px dari tepi kanan dan atas.
-            ImVec2 C(disp.x - R - 8.0f, R + 8.0f);
+            // Kanan atas: padding atas 8px, padding kanan sama HUD Lakitu.
+            ImVec2 C(disp.x - R - hud_right_padding(disp), R + 8.0f);
             const float WORLD_R = 5200.0f;
             float scale = R / WORLD_R;
             float rx = -cfz, rz = cfx; // kanan kamera di bidang XZ
