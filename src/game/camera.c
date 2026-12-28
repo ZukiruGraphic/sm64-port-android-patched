@@ -3034,7 +3034,17 @@ void update_lakitu(struct Camera *c) {
 static int g_customNeedResync = 0;
 static int g_sCustomYaw = 0;
 static int g_sCustomPitch = 0;
-static int g_sCustomInit = 0; // Dipindah ke file-scope biar bisa di-track pas cutscene GEDE!
+static int g_sCustomInit = 0;
+// Akses aim kamera custom buat meriam: arah tembak ngikut kamera.
+int custom_camera_yaw(void) { return g_sCustomYaw; }
+int custom_camera_pitch(void) { return g_sCustomPitch; }
+void custom_camera_set_aim(int yaw, int pitch) {
+    g_sCustomYaw = yaw;
+    g_sCustomPitch = pitch;
+    if (g_sCustomPitch > 12000) g_sCustomPitch = 12000;
+    if (g_sCustomPitch < -14500) g_sCustomPitch = -14500;
+    g_sCustomInit = 1;
+} // Dipindah ke file-scope biar bisa di-track pas cutscene GEDE!
 // 2 MODE: VANILLA (semua scene yang ke-trigger) vs CUSTOM (gameplay murni)!
 static int sCamModeVanilla = 0; // 1 = vanilla, 0 = custom
 static float sSavedCustomZoom = -1.0f; // -1 = belum pernah ke-simpen! Jangan hardcode 800, biar ngikut configZoom dari Settings!

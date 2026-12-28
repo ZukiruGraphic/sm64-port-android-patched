@@ -664,6 +664,7 @@ s32 act_grabbed(struct MarioState *m) {
     return FALSE;
 }
 
+static s16 sCannonStickPitch = 0;
 s32 act_in_cannon(struct MarioState *m) {
     struct Object *marioObj = m->marioObj;
     s16 startFacePitch = m->faceAngle[0];
@@ -695,14 +696,39 @@ s32 act_in_cannon(struct MarioState *m) {
 
                 marioObj->oMarioCannonObjectYaw = m->usedObj->oMoveAngleYaw;
                 marioObj->oMarioCannonInputYaw = 0;
+                sCannonStickPitch = 0;
+
+                // Kamera custom disinkronkan ke belakang arah meriam
+                // biar drag kamera = aim meriam (bukan aim vanilla
+                // yang lepas dari kamera). Pitch kamera 0x2000
+                // (default) = elevasi tembak ~40 derajat.
+                {
+                    extern void custom_camera_set_aim(int, int);
+                    custom_camera_set_aim(
+                        (s16)(m->faceAngle[1] + 0x8000),
+                        0x3C71 - m->faceAngle[0]);
+                }
 
                 m->actionState = 2;
             }
             break;
 
-        case 2:
-            m->faceAngle[0] -= (s16)(m->controller->stickY * 10.0f);
+        case 2: {
+            // Aim ngikut kamera custom: yaw tembak = arah hadap
+            // kamera (yaw kamera + 180 derajat), elevasi tembak
+            // kebalikan pitch kamera (kamera naik/lihat ke bawah =
+            // tembakan turun, kamera turun/lihat ke atas = naik).
+            // Analog tetap bisa geser halus sebagai offset.
+            extern int custom_camera_yaw(void);
+            extern int custom_camera_pitch(void);
+            sCannonStickPitch -= (s16)(m->controller->stickY * 10.0f);
+            if (sCannonStickPitch > 0x2000) sCannonStickPitch = 0x2000;
+            if (sCannonStickPitch < -0x2000) sCannonStickPitch = -0x2000;
             marioObj->oMarioCannonInputYaw -= (s16)(m->controller->stickX * 10.0f);
+            m->faceAngle[0] = (s16)(0x3C71 - custom_camera_pitch()
+                                    + sCannonStickPitch);
+            marioObj->oMarioCannonObjectYaw =
+                (s16)(custom_camera_yaw() + 0x8000);
 
             if (m->faceAngle[0] > 0x38E3) {
                 m->faceAngle[0] = 0x38E3;
@@ -743,6 +769,11 @@ s32 act_in_cannon(struct MarioState *m) {
                     reset_rumble_timers_2(0);
                 }
             }
+            // Laras visual ngikut aim yang sama.
+            m->usedObj->oMoveAngleYaw = m->faceAngle[1];
+            m->usedObj->oMoveAnglePitch = m->faceAngle[0];
+            break;
+        }
     }
 
     vec3f_copy(m->marioObj->header.gfx.pos, m->pos);

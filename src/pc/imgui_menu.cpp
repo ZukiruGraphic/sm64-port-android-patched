@@ -196,32 +196,54 @@ void imgui_menu_process_event(void *ev) {
           touchscreen_queue_dialog_advance();
       } }
     // Pause menu native: touch control continuous scroll + klik item.
+    // Ronde perbaikan scroll halaman kastil: sentinel jari -1 (fingerId
+    // SDL bisa 0, sentinel 0 bikin jari nyangkut dan scroll mati),
+    // jari baru selalu ambil alih (finger-up yang hilang tidak
+    // mengunci scroll), sensitivitas 1 halaman per ~6% tinggi layar
+    // (dulu 3.5% terlalu liar), maks 2 halaman per event motion biar
+    // tidak loncat, clamp halaman 0..15 (dulu 25, di luar jumlah
+    // course bikin render nyangkut di halaman invalid).
     { extern short gMenuMode;
       if (gMenuMode == 1 && !g_imgui_visible && !g_showDialogLog
           && (event->type == SDL_FINGERDOWN
               || event->type == SDL_FINGERMOTION
               || event->type == SDL_FINGERUP)) {
           static float s_pauseAnchorY = 0.0f, s_pauseStartY = 0.0f;
-          static long long s_pauseFinger = 0;
+          static float s_pauseAccum = 0.0f;
+          static long long s_pauseFinger = -1;
           extern signed char gDialogLineNum;
+          extern signed char gDialogBoxState;
           extern int gBackClosePause;
-          if (event->type == SDL_FINGERDOWN && s_pauseFinger == 0) {
+          const float kStep = 0.06f;
+          // Kastil (HORIZONTAL=2): halaman course 0..15.
+          // Course (VERTICAL=1): pilihan Continue/Exit 1..2.
+          int lo = (gDialogBoxState == 2) ? 0 : 1;
+          int hi = (gDialogBoxState == 2) ? 15 : 2;
+          if (event->type == SDL_FINGERDOWN) {
               s_pauseFinger = (long long) event->tfinger.fingerId;
               s_pauseAnchorY = s_pauseStartY = event->tfinger.y;
+              s_pauseAccum = 0.0f;
           } else if (event->type == SDL_FINGERMOTION
                      && (long long) event->tfinger.fingerId == s_pauseFinger) {
-              float dy = event->tfinger.y - s_pauseAnchorY;
-              while (dy > 0.035f) { // scroll kontinu ke bawah
-                  if (gDialogLineNum < 25) gDialogLineNum++;
-                  s_pauseAnchorY += 0.035f; dy -= 0.035f;
+              s_pauseAccum += event->tfinger.y - s_pauseAnchorY;
+              s_pauseAnchorY = event->tfinger.y;
+              int steps = 0;
+              while (s_pauseAccum > kStep && steps < 2) {
+                  if (gDialogLineNum < hi) gDialogLineNum++;
+                  s_pauseAccum -= kStep; steps++;
               }
-              while (dy < -0.035f) {
-                  if (gDialogLineNum > 0) gDialogLineNum--;
-                  s_pauseAnchorY -= 0.035f; dy += 0.035f;
+              while (s_pauseAccum < -kStep && steps < 2) {
+                  if (gDialogLineNum > lo) gDialogLineNum--;
+                  s_pauseAccum += kStep; steps++;
               }
+              // Sisa accum berlebih dibuang biar tidak ngejar loncat
+              // pas jari berhenti (kontrol, bukan fling liar).
+              if (s_pauseAccum > kStep) s_pauseAccum = kStep;
+              if (s_pauseAccum < -kStep) s_pauseAccum = -kStep;
           } else if (event->type == SDL_FINGERUP
                      && (long long) event->tfinger.fingerId == s_pauseFinger) {
-              s_pauseFinger = 0;
+              s_pauseFinger = -1;
+              s_pauseAccum = 0.0f;
               // Tap tanpa geser jauh = klik item terpilih.
               if (fabsf(event->tfinger.y - s_pauseStartY) < 0.02f)
                   gBackClosePause = 1;
@@ -247,10 +269,10 @@ void imgui_menu_process_event(void *ev) {
               || event->type == SDL_FINGERMOTION
               || event->type == SDL_FINGERUP)) {
           static float s_saveAnchorY = 0.0f, s_saveStartX = 0.0f, s_saveStartY = 0.0f;
-          static long long s_saveFinger = 0;
+          static long long s_saveFinger = -1;
           extern signed char gDialogLineNum;
           extern int gSaveTouchConfirm;
-          if (event->type == SDL_FINGERDOWN && s_saveFinger == 0) {
+          if (event->type == SDL_FINGERDOWN) {
               s_saveFinger = (long long) event->tfinger.fingerId;
               s_saveAnchorY = s_saveStartY = event->tfinger.y;
               s_saveStartX = event->tfinger.x;
@@ -267,7 +289,7 @@ void imgui_menu_process_event(void *ev) {
               }
           } else if (event->type == SDL_FINGERUP
                      && (long long) event->tfinger.fingerId == s_saveFinger) {
-              s_saveFinger = 0;
+              s_saveFinger = -1;
               // Tap tanpa geser jauh = konfirmasi.
               if (fabsf(event->tfinger.y - s_saveStartY) < 0.02f
                   && fabsf(event->tfinger.x - s_saveStartX) < 0.03f) {

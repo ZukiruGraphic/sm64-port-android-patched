@@ -125,7 +125,7 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
     sDialogLogLastID = gDialogID;
     sDialogLogLastPos = gDialogTextPos;
     if (gDialogLogCount >= 256) return;
-    const char *name = "NPC";
+    const char *name = "???";
     s32 icon = 0;
     // Index icon profil: 1 Lakitu 2 Peach 3 Papan 4 Bowser 5 Toad
     // 6 Bob-omb Buddy 7 King Bob-omb 8 Koopa 9 Penguin 10 Hoot
@@ -169,7 +169,7 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
             break;
     }
     // Toad/Bob-omb Buddy dialog ID-nya bisa dari behavior param,
-    // kenali dari objek fokus biar tidak jatuh ke nama generik "NPC".
+    // kenali dari objek fokus biar tidak jatuh ke nama generik "???".
     if (icon == 0 && gCutsceneFocus != NULL) {
         extern const BehaviorScript bhvToadMessage[];
         extern const BehaviorScript bhvEndToad[];
