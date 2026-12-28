@@ -3361,9 +3361,41 @@ void update_camera(struct Camera *c) {
             if (g_camDragPitch != 0) { g_sCustomPitch += (int)(g_camDragPitch * 3.0f); g_camDragPitch = 0; } // *0.01, dari 0.1f kegedean 10x!
             if (g_sCustomPitch > 12000) g_sCustomPitch = 12000; // 66 derajat, aman, gak invert! // 30k, aman s16, biar gak invert pas mentok!
             if (g_sCustomPitch < -14500) g_sCustomPitch = -14500;
-            // Fokus = Mario (tengah), tapi yaw/pitch = CUSTOM ABSOLUT, bukan hadep Mario!
-            vec3f_copy(c->focus, sMarioCamState->pos);
-            c->focus[1] += 125.0f;
+            // Fokus = Mario (tengah) tapi DELAY 0.5 detik: kamera
+            // follow telat di belakang Mario, rasa action. Yaw/pitch
+            // drag tetap instan, yang ditunda cuma follow posisinya.
+            // Logic 30Hz: 0.5s = 15 tick, ambil sample 15 tick lalu.
+            // Mario geraknya tidak terlalu cepat, 0.32s kurang kerasa.
+            {
+                static Vec3f sFocusHist[32];
+                static int sFocusHead = 0, sFocusCount = 0;
+                static s32 sFocusLastTimer = -1;
+                Vec3f _nowFocus;
+                vec3f_copy(_nowFocus, sMarioCamState->pos);
+                _nowFocus[1] += 125.0f;
+                // Warp/teleport/cutscene: lompat jauh atau timer putus
+                // -> reset buffer, kamera jangan terbang nyusul.
+                if (sFocusCount > 0) {
+                    Vec3f _last = { sFocusHist[(sFocusHead + 31) % 32][0],
+                                    sFocusHist[(sFocusHead + 31) % 32][1],
+                                    sFocusHist[(sFocusHead + 31) % 32][2] };
+                    f32 _dx = _nowFocus[0] - _last[0];
+                    f32 _dy = _nowFocus[1] - _last[1];
+                    f32 _dz = _nowFocus[2] - _last[2];
+                    if (_dx*_dx + _dy*_dy + _dz*_dz > 1500.0f * 1500.0f
+                        || gGlobalTimer != sFocusLastTimer + 1)
+                        sFocusCount = 0;
+                }
+                sFocusLastTimer = gGlobalTimer;
+                vec3f_copy(sFocusHist[sFocusHead], _nowFocus);
+                sFocusHead = (sFocusHead + 1) % 32;
+                if (sFocusCount < 32) sFocusCount++;
+                if (sFocusCount > 15) {
+                    vec3f_copy(c->focus, sFocusHist[(sFocusHead + 32 - 1 - 15) % 32]);
+                } else {
+                    vec3f_copy(c->focus, _nowFocus);
+                }
+            }
             vec3f_copy(gLakituState.focus, c->focus);
             vec3f_copy(gLakituState.goalFocus, c->focus); // BALIKIN! Biar custom nempel, dialog gak balik ke vanilla!
             f32 dist; s16 pitch, yaw;
@@ -3379,7 +3411,7 @@ void update_camera(struct Camera *c) {
                 static f32 sCamEffDist = -1.0f;
                 if (sCamEffDist < 0) sCamEffDist = dist;
                 f32 wantDist = dist;
-                Vec3f _rayOrig; vec3f_copy(_rayOrig, sMarioCamState->pos); _rayOrig[1] += 125.0f;
+                Vec3f _rayOrig; vec3f_copy(_rayOrig, c->focus); // dari fokus delay, konsisten sama posisi kamera
                 // Semantik kamera: surface NO_CAM_COLLISION di-skip, CAMERA_BOUNDARY ikut dihitung
                 s16 _prevCamCheck = gCheckingSurfaceCollisionsForCamera;
                 gCheckingSurfaceCollisionsForCamera = TRUE;
