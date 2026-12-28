@@ -3361,11 +3361,11 @@ void update_camera(struct Camera *c) {
             if (g_camDragPitch != 0) { g_sCustomPitch += (int)(g_camDragPitch * 3.0f); g_camDragPitch = 0; } // *0.01, dari 0.1f kegedean 10x!
             if (g_sCustomPitch > 12000) g_sCustomPitch = 12000; // 66 derajat, aman, gak invert! // 30k, aman s16, biar gak invert pas mentok!
             if (g_sCustomPitch < -14500) g_sCustomPitch = -14500;
-            // Fokus = Mario (tengah) tapi DELAY 0.5 detik: kamera
+            // Fokus = Mario (tengah) tapi DELAY 0.2 detik: kamera
             // follow telat di belakang Mario, rasa action. Yaw/pitch
             // drag tetap instan, yang ditunda cuma follow posisinya.
-            // Logic 30Hz: 0.5s = 15 tick, ambil sample 15 tick lalu.
-            // Mario geraknya tidak terlalu cepat, 0.32s kurang kerasa.
+            // Logic 30Hz: 0.2s = 6 tick, ambil sample 6 tick lalu.
+            // 0.5s kelamaan kata Shizeu, 0.2s pas rasa action-nya.
             {
                 static Vec3f sFocusHist[32];
                 static int sFocusHead = 0, sFocusCount = 0;
@@ -3390,8 +3390,8 @@ void update_camera(struct Camera *c) {
                 vec3f_copy(sFocusHist[sFocusHead], _nowFocus);
                 sFocusHead = (sFocusHead + 1) % 32;
                 if (sFocusCount < 32) sFocusCount++;
-                if (sFocusCount > 15) {
-                    vec3f_copy(c->focus, sFocusHist[(sFocusHead + 32 - 1 - 15) % 32]);
+                if (sFocusCount > 6) {
+                    vec3f_copy(c->focus, sFocusHist[(sFocusHead + 32 - 1 - 6) % 32]);
                 } else {
                     vec3f_copy(c->focus, _nowFocus);
                 }
