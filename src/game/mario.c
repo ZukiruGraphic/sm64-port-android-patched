@@ -16,6 +16,7 @@
 #include "level_update.h"
 #include "main.h"
 #include "mario.h"
+float g_noclipVy = 0.0f;
 #include "mario_actions_airborne.h"
 #include "mario_actions_automatic.h"
 #include "mario_actions_cutscene.h"
@@ -1447,6 +1448,7 @@ void update_mario_inputs(struct MarioState *m) {
             m->vel[1] = -30.0f;
         else
             m->vel[1] = 0.0f;
+        g_noclipVy = m->vel[1];
         m->controller->buttonDown &= ~(A_BUTTON | B_BUTTON);
         m->controller->buttonPressed &= ~(A_BUTTON | B_BUTTON);
         if (m->controller->stickMag > 8.0f) {

@@ -9,6 +9,7 @@
 #include "interaction.h"
 #include "mario_step.h"
 #include "pc/cheats.h"
+extern float g_noclipVy;
 
 static s16 sMovingSandSpeeds[] = { 12, 8, 4, 0 };
 
@@ -336,9 +337,14 @@ s32 perform_ground_step(struct MarioState *m) {
     // NoClip: semua collider mati (objek/wall/entity/ground/
     // atap), posisi digeser langsung, kontrol bebas A/B.
     if (Cheats.NoClip) {
-        m->pos[0] += m->forwardVel * sins(m->faceAngle[1]);
-        m->pos[1] += m->vel[1];
-        m->pos[2] += m->forwardVel * coss(m->faceAngle[1]);
+        // Kecepatan langsung dari analog: action apa pun tidak
+        // bisa ngereset gerak noclip jadi stuck.
+        f32 spd = m->controller->stickMag > 8.0f
+            ? m->controller->stickMag * 0.55f : 0.0f;
+        if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
+        m->pos[0] += spd * sins(m->faceAngle[1]);
+        m->pos[1] += g_noclipVy;
+        m->pos[2] += spd * coss(m->faceAngle[1]);
         vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return GROUND_STEP_NONE;
     }
@@ -631,9 +637,14 @@ void apply_vertical_wind(struct MarioState *m) {
 
 s32 perform_air_step(struct MarioState *m, u32 stepArg) {
     if (Cheats.NoClip) {
-        m->pos[0] += m->forwardVel * sins(m->faceAngle[1]);
-        m->pos[1] += m->vel[1];
-        m->pos[2] += m->forwardVel * coss(m->faceAngle[1]);
+        // Kecepatan langsung dari analog: action apa pun tidak
+        // bisa ngereset gerak noclip jadi stuck.
+        f32 spd = m->controller->stickMag > 8.0f
+            ? m->controller->stickMag * 0.55f : 0.0f;
+        if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
+        m->pos[0] += spd * sins(m->faceAngle[1]);
+        m->pos[1] += g_noclipVy;
+        m->pos[2] += spd * coss(m->faceAngle[1]);
         vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return AIR_STEP_NONE;
     }
