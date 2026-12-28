@@ -3451,7 +3451,7 @@ void update_camera(struct Camera *c) {
                     // ATAP kayak TEMBOK: boleh nembus dikit (~60) kayak vanilla, baru
                     // dianggap nabrak kalau udah jauh di atas atap.
                     { struct Surface *_c = NULL; f32 _ce = find_ceil(tp[0], tp[1] - 200.0f, tp[2], &_c); if (_ce != -11000.0f && tp[1] > _ce + 60.0f && _ce > sMarioCamState->pos[1] + 60.0f) { _hit = 1; _ceilHit = 1; } } // bawah dek jembatan bukan atap
-                    if ((Cheats.EnableCheats && Cheats.NoClip)) { _wallHit = 0; _ceilHit = 0; }
+                    if ((Cheats.NoClip)) { _wallHit = 0; _ceilHit = 0; }
                     if (_wallHit || _ceilHit) { wantDist = d - 40.0f; if (wantDist < 180.0f) wantDist = 180.0f; break; } if (_hit) { wantDist = d - 30.0f; f32 _minD = _groundHit ? 140.0f : 50.0f; if (wantDist < _minD) wantDist = _minD; if (_groundHit) _groundOccluded = 1; break; }
                 }
                 // RAYCAST OCCLUSION KHUSUS GROUND: segitiga lantai pertama yang
@@ -3497,7 +3497,7 @@ void update_camera(struct Camera *c) {
                     ) { c->pos[1] = _fl + 35.0f; _groundOccluded = 1; }
                 struct Surface *_sc = NULL;
                 f32 _ce = find_ceil(c->pos[0], c->pos[1] - 200.0f, c->pos[2], &_sc);
-                if (!(Cheats.EnableCheats && Cheats.NoClip) && _ce != -11000.0f && c->pos[1] > _ce + 60.0f) c->pos[1] = _ce + 60.0f;
+                if (!(Cheats.NoClip) && _ce != -11000.0f && c->pos[1] > _ce + 60.0f) c->pos[1] = _ce + 60.0f;
                 gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
             }
             // KENA MARIO KHUSUS GROUND: drag kamera ke atas -> ground narik kamera

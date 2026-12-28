@@ -1417,7 +1417,7 @@ void update_mario_inputs(struct MarioState *m) {
     /* Fly cheat ditulis ulang: gerakan bebas, tidak terkunci.
        Tahan A naik, B turun, lepas melayang; analog tetap
        menggerakkan Mario horizontal ke arah dorongan. */
-    if (Cheats.MoonJump && Cheats.EnableCheats) {
+    if (Cheats.MoonJump) {
         if (m->controller->buttonDown & A_BUTTON)
             m->vel[1] = 30.0f;
         else if (m->controller->buttonDown & B_BUTTON)
@@ -1752,7 +1752,7 @@ s32 execute_mario_action(UNUSED struct Object *o) {
     * Cheat stuff
     */
 
-    if (Cheats.EnableCheats)
+    if (1)
     {
         if (Cheats.GodMode)
             gMarioState->health = 0x880;
@@ -1780,7 +1780,7 @@ s32 execute_mario_action(UNUSED struct Object *o) {
         update_mario_inputs(gMarioState);
         mario_handle_special_floors(gMarioState);
         // NoClip: interaksi/hitbox objek dilewati, ground tetap.
-        if (!(Cheats.EnableCheats && Cheats.NoClip))
+        if (!(Cheats.NoClip))
             mario_process_interactions(gMarioState);
 
         // If Mario is OOB, stop executing actions.

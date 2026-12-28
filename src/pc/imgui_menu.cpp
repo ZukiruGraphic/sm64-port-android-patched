@@ -305,11 +305,11 @@ bool imgui_wants_capture() {
         ImVec2 c = gear_center(io.DisplaySize);
         float R = gear_radius(io.DisplaySize);
         ImVec2 p = io.MousePos;
-        float dx = p.x - c.x, dy = p.y - c.y;
+        float dx = p.x - (c.x - R * 2.0f - 14.0f), dy = p.y - c.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
         { extern int gameplay_active(void);
           if (!gameplay_active()) return false; }
-        ImVec2 pc(c.x - R * 2.0f - 14.0f, c.y); // tombol pause
+        ImVec2 pc(c.x, c.y); // tombol pause paling kanan
         dx = p.x - pc.x; dy = p.y - pc.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
         ImVec2 lc(c.x - R * 4.0f - 28.0f, c.y); // tombol log dialog
@@ -1109,21 +1109,22 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImVec2 center = gear_center(io.DisplaySize);
         float R = gear_radius(io.DisplaySize);
         ImVec2 mp = io.MousePos;
-        float dx = mp.x - center.x, dy = mp.y - center.y;
+        ImVec2 gearC(center.x - R * 2.0f - 14.0f, center.y);
+        float dx = mp.x - gearC.x, dy = mp.y - gearC.y;
         bool hover = (dx * dx + dy * dy <= (R + 8) * (R + 8));
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
-        dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
+        dl->AddCircleFilled(gearC, R, hover ? IM_COL32(40, 90, 160, 235)
                                               : IM_COL32(18, 28, 44, 215), 48);
-        dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
-        ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
+        dl->AddCircle(gearC, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+        ImGuiExt::DrawIconCentered(dl, gearC, R * 1.05f, "\xEF\x80\x93",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-gear
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
         {
-        // Urutan kiri->kanan: chat log, pause, settings (gear).
-        ImVec2 pc(center.x - R * 2.0f - 14.0f, center.y);
+        // Urutan kiri->kanan: chat log, settings (gear), pause.
+        ImVec2 pc(center.x, center.y);
         dx = mp.x - pc.x; dy = mp.y - pc.y;
         bool hoverPause = (dx * dx + dy * dy <= (R + 8) * (R + 8));
         dl->AddCircleFilled(pc, R, hoverPause ? IM_COL32(40, 90, 160, 235)

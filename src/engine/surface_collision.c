@@ -186,7 +186,7 @@ s32 f32_find_wall_collision(f32 *xPtr, f32 *yPtr, f32 *zPtr, f32 offsetY, f32 ra
  */
 s32 find_wall_collisions(struct WallCollisionData *colData) {
     // NoClip: nembus tembok/objek apa saja, ground (floor) tetap.
-    if (Cheats.EnableCheats && Cheats.NoClip) {
+    if (Cheats.NoClip) {
         colData->numWalls = 0;
         return 0;
     }
