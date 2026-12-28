@@ -248,6 +248,8 @@ bool imgui_wants_capture() {
         ImVec2 p = io.MousePos;
         float dx = p.x - c.x, dy = p.y - c.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
+        { extern int gameplay_active(void);
+          if (!gameplay_active()) return false; }
         ImVec2 lc(c.x - R * 2.0f - 14.0f, c.y); // tombol log dialog
         dx = p.x - lc.x; dy = p.y - lc.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
@@ -1046,6 +1048,9 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-gear
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
+        { extern int gameplay_active(void);
+          if (!gameplay_active()) goto skip_log_button; }
+        {
         ImVec2 lc(center.x - R * 2.0f - 14.0f, center.y);
         dx = mp.x - lc.x; dy = mp.y - lc.y;
         bool hoverLog = (dx * dx + dy * dy <= (R + 8) * (R + 8));
@@ -1055,6 +1060,8 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImGuiExt::DrawIconCentered(dl, lc, R * 1.05f, "\xEF\x85\x9C",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-file_text
         if (hoverLog && ImGui::IsMouseClicked(0)) g_showDialogLog = true;
+        }
+        skip_log_button:;
     }
     // Item langsung lepas pas jari diangkat, tapi HARUS sesudah semua
     // widget memproses release frame ini (klik button kepicu pas

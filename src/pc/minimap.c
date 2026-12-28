@@ -19,6 +19,21 @@
 struct MinimapTri { float x[3]; float z[3]; float y; int kind; }; // 0 floor,1 wall,2 dynamic floor,3 dynamic wall
 struct MinimapMarker { float x; float z; int kind; }; // 0 enemy,1 npc,2 boss,3 objective,4 door,5 sign,6 item
 
+// Gameplay murni: bukan menu/title/file select/pause, bukan
+// dialog, bukan cutscene. Buat tombol log dialog.
+int gameplay_active(void) {
+    extern int g_menuTouchMode;
+    extern unsigned int g_menuTouchModeFrame;
+    extern unsigned int g_minimapPlayModeNormalFrame;
+    if (gMarioState == NULL || gCurrentArea == NULL || gCurrLevelNum <= 0) return 0;
+    if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) return 0;
+    if (gPauseScreenMode != 0) return 0;
+    if (gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN) return 0;
+    if (gGlobalTimer - g_minimapPlayModeNormalFrame > 2) return 0;
+    if ((gMarioState->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE) return 0;
+    return 1;
+}
+
 int minimap_active(float *marioX, float *marioY, float *marioZ,
                    float *camFx, float *camFz, float *marioYaw) {
     extern int g_menuTouchMode;
