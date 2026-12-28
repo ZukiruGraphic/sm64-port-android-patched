@@ -315,13 +315,14 @@ void render_hud_coins(void) {
  * Geser kiri star count + HUD Lakitu pas count masuk puluhan (>=10):
  * digit kedua (advance 12, glyph 16) nabrak tepi kiri minimap
  * (tepi minimap 98.8 unit dari kanan, digit satuan berakhir 104,
- * puluhan berakhir 92 = overlap). Geser 16 = satu digit + gap lega,
- * berakhir 108. Satuan tetap padding lama (geser 0). >=100 juga
- * cukup: glyph X hilang, 3 digit berakhir 110 sesudah geser.
+ * puluhan berakhir 92 = overlap). Geser 12 = persis satu advance
+ * digit, berakhir 104 sama kayak satuan, jadi gap ke minimap
+ * identik (5.2) di 1 maupun 2 digit. Satuan geser 0. >=100 juga
+ * cukup: glyph X hilang, 3 digit berakhir 106 sesudah geser.
  * Max bintang SM64 itu 120, bukan 99, tetap aman.
  */
 static s32 hud_star_shift(void) {
-    return gHudDisplay.stars >= 10 ? 16 : 0;
+    return gHudDisplay.stars >= 10 ? 12 : 0;
 }
 
 /**

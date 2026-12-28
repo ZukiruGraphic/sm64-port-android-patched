@@ -267,6 +267,21 @@ const char *configfile_name(void) {
     return (gCLIOpts.ConfigFile[0]) ? gCLIOpts.ConfigFile : CONFIGFILE_DEFAULT;
 }
 
+
+// Config tinggal di folder publik SuperMario64/ (SM64_EXEPATH), BUKAN
+// sembunyi di user/: biar setting (termasuk enable_60fps) ketulis dan
+// ke-load dari file yang sama dan kelihatan user. Load fallback ke
+// lokasi lama user/ sekali buat migrasi, save selalu ke lokasi baru.
+static const char *configfile_path(const char *filename) {
+    static char path[1024];
+    const char *exe = getenv("SM64_EXEPATH");
+    if (exe && exe[0] && strcmp(filename, CONFIGFILE_DEFAULT) == 0) {
+        snprintf(path, sizeof(path), "%s/%s", exe, filename);
+        return path;
+    }
+    return fs_get_write_path(filename);
+}
+
 // Loads the config file specified by 'filename'
 void configfile_load(const char *filename) {
     FILE *file;
@@ -275,7 +290,8 @@ void configfile_load(const char *filename) {
 
     printf("Loading configuration from '%s'\n", filename);
 
-    file = fopen(fs_get_write_path(filename), "r"); // BACA DARI WRITE PATH, SAMA KAYAK SAVE! Bukan dari APK!
+    file = fopen(configfile_path(filename), "r");
+    if (file == NULL) file = fopen(fs_get_write_path(filename), "r"); // migrasi config lama di user/
     if (file == NULL) {
         // Create a new config file and save defaults
         printf("Config file '%s' not found. Creating it.\n", filename);
@@ -323,10 +339,8 @@ void configfile_load(const char *filename) {
                 else {
                     switch (option->type) {
                         case CONFIG_TYPE_BOOL:
-                            if (strcmp(tokens[1], "true") == 0)
-                                *option->boolValue = true;
-                            else
-                                *option->boolValue = false;
+                            *option->boolValue = (strcmp(tokens[1], "true") == 0 || strcmp(tokens[1], "1") == 0 ||
+                                                  strcmp(tokens[1], "on") == 0 || strcmp(tokens[1], "yes") == 0);
                             break;
                         case CONFIG_TYPE_UINT:
                             sscanf(tokens[1], "%u", option->uintValue);
@@ -350,11 +364,8 @@ void configfile_load(const char *filename) {
         }
     }
 
-    extern int hasCustom[];
-    extern struct Position customPos[];
-    /* debug_drag disabled */
-    for (int i = 0; i < 13; i++) { extern struct Position customPos[]; extern int hasCustom[]; if (hasCustom[i]) fprintf(file, "btn_pos_%d %d %d\n", i, customPos[i].x, customPos[i].y); }
     fclose(file);
+    configfile_save(filename); // migrasi ke SuperMario64/sm64config.txt + normalisasi
 }
 
 // Writes the config file to 'filename'
@@ -363,7 +374,7 @@ void configfile_save(const char *filename) {
 
     printf("Saving configuration to '%s'\n", filename);
 
-    file = fopen(fs_get_write_path(filename), "w");
+    file = fopen(configfile_path(filename), "w");
     if (file == NULL) {
         // error
         return;
@@ -393,5 +404,6 @@ void configfile_save(const char *filename) {
         }
     }
 
+    fflush(file);
     fclose(file);
 }
