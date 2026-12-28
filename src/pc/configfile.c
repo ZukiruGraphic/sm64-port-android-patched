@@ -270,10 +270,9 @@ const char *configfile_name(void) {
 }
 
 
-// Config tinggal di folder publik SuperMario64/ (SM64_EXEPATH), BUKAN
-// sembunyi di user/: biar setting (termasuk enable_60fps) ketulis dan
-// ke-load dari file yang sama dan kelihatan user. Load fallback ke
-// lokasi lama user/ sekali buat migrasi, save selalu ke lokasi baru.
+// Config cuma satu: SuperMario64/sm64config.txt (SM64_EXEPATH).
+// Load dan save selalu file itu; user/sm64config.txt tidak pernah
+// dibaca atau ditulis lagi (duplikat lama diabaikan).
 static const char *configfile_path(const char *filename) {
     static char path[1024];
     const char *exe = getenv("SM64_EXEPATH");
@@ -293,7 +292,6 @@ void configfile_load(const char *filename) {
     printf("Loading configuration from '%s'\n", filename);
 
     file = fopen(configfile_path(filename), "r");
-    if (file == NULL) file = fopen(fs_get_write_path(filename), "r"); // migrasi config lama di user/
     if (file == NULL) {
         // Create a new config file and save defaults
         printf("Config file '%s' not found. Creating it.\n", filename);
@@ -367,7 +365,7 @@ void configfile_load(const char *filename) {
     }
 
     fclose(file);
-    configfile_save(filename); // migrasi ke SuperMario64/sm64config.txt + normalisasi
+    configfile_save(filename); // normalisasi SuperMario64/sm64config.txt
 }
 
 // Writes the config file to 'filename'

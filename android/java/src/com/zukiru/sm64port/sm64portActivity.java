@@ -456,7 +456,7 @@ public class sm64portActivity extends SDLActivity {
 
     // ---- migration: Android/data/.../files -> /0/SuperMario64 -------------------
     // Old layout (SDL_AndroidGetExternalStoragePath = getExternalFilesDir):
-    //   files/user/    saves, sm64config.txt, btn_pos.txt
+    //   files/user/    saves, btn_pos.txt (config lives in SuperMario64/sm64config.txt)
     //   files/shaders/ user shaders
     //   files/res/     old processed/base data (superseded by private res/)
     // Copy only what is missing at the destination, never overwrite newer
@@ -476,6 +476,7 @@ public class sm64portActivity extends SDLActivity {
         File[] kids = src.listFiles();
         if (kids == null) return;
         for (File k : kids) {
+            if (k.getName().equals("sm64config.txt")) continue; // config: SuperMario64/sm64config.txt only, never user/
             File d = new File(dst, k.getName());
             if (k.isDirectory()) {
                 copyTreeIfMissing(k, d);

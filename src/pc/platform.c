@@ -141,11 +141,8 @@ static inline bool copy_userdata(const char *userdir) {
     }
     if (!fileFound) return false;
 
-    // also try to copy the config
-    snprintf(path, sizeof(path), "%s/" CONFIGFILE_DEFAULT, userdir);
-    snprintf(oldpath, sizeof(oldpath), "%s/" CONFIGFILE_DEFAULT, SDL_AndroidGetInternalStoragePath());
-    // Jangan timpa config baru tiap startup (setting 60fps dll balik).
-    if (!fs_sys_file_exists(path)) fs_sys_copy_file(oldpath, path);
+    // Config tidak disalin ke user/: satu-satunya config adalah
+    // SuperMario64/sm64config.txt (lihat configfile.c).
 
     return ret;
 }
