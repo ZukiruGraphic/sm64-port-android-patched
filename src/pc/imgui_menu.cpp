@@ -8,6 +8,7 @@
 #include <GLES2/gl2.h>
 #include "imgui.h"
 #include "imgui_icon_ext.h"
+#include "imgui_internal.h" // ClearActiveID: lepas item pas touch release
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl3.h"
 #include <SDL.h>
@@ -275,6 +276,85 @@ static void big_close_hitbox(bool *visible) {
 }
 static bool g_showFps = false;
 
+
+// Drag scroll + lerp + fling kayak UI native Android, per window.
+// Aturan anti-tabrakan:
+// - drag mulai di isi window (bukan item, bukan strip scrollbar)
+//   = scroll menu ini, lerp ngejar target, lepas = fling.
+// - drag mulai di strip scrollbar = scrollbar bawaan ImGui yang
+//   pegang kendali penuh: lerp DIAM total (target disync ke posisi
+//   asli tiap frame), walau jari keluar area scrollbar di tengah drag.
+// - drag mulai di item interaktif = item menang, lerp diam.
+// - blocked=true (window lain lagi di atas) = gestur tidak boleh
+//   tembus ke window ini, lerp diam dan target disync.
+struct DragScrollState {
+    bool dragging = false;
+    float startY = 0.0f, startScroll = 0.0f;
+    float target = -1.0f; // -1 = belum sync
+    float vel = 0.0f;     // px/detik
+};
+static void drag_scroll_lerp(DragScrollState &st, bool blocked) {
+    ImVec2 wp = ImGui::GetWindowPos();
+    ImVec2 ws = ImGui::GetWindowSize();
+    ImVec2 mp = ImGui::GetIO().MousePos;
+    float dt = ImGui::GetIO().DeltaTime;
+    if (dt <= 0.0f) dt = 1.0f / 60.0f;
+    if (dt > 0.05f) dt = 0.05f;
+    float maxScroll = ImGui::GetScrollMaxY();
+    if (st.target < 0.0f) st.target = ImGui::GetScrollY();
+    float sbStrip = ImGui::GetStyle().ScrollbarSize * 1.6f;
+    bool inContent = mp.x >= wp.x && mp.x < wp.x + ws.x - sbStrip
+                  && mp.y >= wp.y && mp.y < wp.y + ws.y;
+    if (blocked) {
+        st.dragging = false;
+        st.vel = 0.0f;
+        st.target = ImGui::GetScrollY();
+        return;
+    }
+    if (ImGui::IsMouseClicked(0)) {
+        st.dragging = inContent && !ImGui::IsAnyItemHovered()
+                   && !ImGui::IsAnyItemActive();
+        st.startY = mp.y;
+        st.startScroll = st.target;
+        st.vel = 0.0f;
+    }
+    if (ImGui::IsMouseDown(0) && !st.dragging) {
+        // Scrollbar / item interaktif lagi dipegang: lerp diam total,
+        // target ngikut posisi asli. Ini yang mencegah scrollbar
+        // ditarik balik lerp pas jari keluar area scrollbar.
+        st.target = ImGui::GetScrollY();
+        st.vel = 0.0f;
+        return;
+    }
+    if (st.dragging && ImGui::IsMouseDown(0)) {
+        float prevTarget = st.target;
+        st.target = st.startScroll - (mp.y - st.startY);
+        if (st.target < 0.0f) st.target = 0.0f;
+        if (st.target > maxScroll) st.target = maxScroll;
+        float instVel = (st.target - prevTarget) / dt;
+        st.vel = st.vel * 0.7f + instVel * 0.3f;
+    } else {
+        st.dragging = false;
+        if (fabsf(st.vel) > 1.0f) {
+            st.target += st.vel * dt;
+            st.vel *= expf(-3.5f * dt);
+            if (st.target < 0.0f) { st.target = 0.0f; st.vel = 0.0f; }
+            if (st.target > maxScroll) { st.target = maxScroll; st.vel = 0.0f; }
+        } else {
+            st.vel = 0.0f;
+            if (fabsf(ImGui::GetScrollY() - st.target) > maxScroll * 0.5f
+                && maxScroll > 0.0f) {
+                st.target = ImGui::GetScrollY(); // ganti tab dsb
+            }
+        }
+    }
+    float cur = ImGui::GetScrollY();
+    float rate = st.dragging ? 18.0f : 12.0f;
+    float next = cur + (st.target - cur) * (1.0f - expf(-rate * dt));
+    if (fabsf(st.target - next) < 0.5f) next = st.target;
+    ImGui::SetScrollY(next);
+}
+
 void imgui_menu_frame() {
     // HAPUS SAVESTATE: savestate_tick dihapus
     if (sToastTimer > 0) sToastTimer -= 1.0f/60.0f;
@@ -282,6 +362,11 @@ void imgui_menu_frame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
+    // Item langsung lepas pas jari diangkat: jangan nunggu klik area
+    // kosong dulu baru inputnya pindah dari item terakhir.
+    if (ImGui::IsMouseReleased(0)) {
+        ImGui::ClearActiveID();
+    }
     {
         extern int g_editButtonMode;
         extern float g_gridSize;
@@ -521,74 +606,11 @@ void imgui_menu_frame() {
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("##content", ImVec2(0, 0), true);
-        // Drag scroll isi menu, fungsinya DIPISAH dari drag scrollbar:
-        // - drag mulai di isi menu (bukan item interaktif) = scroll menu
-        // - drag mulai di strip scrollbar kanan = scrollbar bawaan ImGui
-        // Strip scrollbar dikecualikan total dari drag menu biar dua
-        // fungsi ini tidak pernah tabrakan/rebutan.
+        // Drag scroll isi menu: diblokir total pas window Shaders
+        // lagi di atas, gestur tidak tembus ke menu di belakangnya.
         {
-            // Lerp + fling kayak UI native Android: posisi scroll asli
-            // ngejar target pakai lerp eksponensial (frame-rate
-            // independent), lepas jari targetnya tetap meluncur pakai
-            // kecepatan terakhir lalu melambat kena gesekan.
-            static bool s_dragScroll = false;
-            static float s_dragStartY = 0.0f, s_dragStartScroll = 0.0f;
-            static float s_scrollTarget = -1.0f; // -1 = belum sync
-            static float s_scrollVel = 0.0f;     // px/detik
-            ImVec2 wp = ImGui::GetWindowPos();
-            ImVec2 ws = ImGui::GetWindowSize();
-            ImVec2 mp = ImGui::GetIO().MousePos;
-            float dt = ImGui::GetIO().DeltaTime;
-            if (dt <= 0.0f) dt = 1.0f / 60.0f;
-            if (dt > 0.05f) dt = 0.05f;
-            float maxScroll = ImGui::GetScrollMaxY();
-            if (s_scrollTarget < 0.0f) s_scrollTarget = ImGui::GetScrollY();
-            float sbStrip = ImGui::GetStyle().ScrollbarSize * 1.6f;
-            bool inContent = mp.x >= wp.x && mp.x < wp.x + ws.x - sbStrip
-                          && mp.y >= wp.y && mp.y < wp.y + ws.y;
-            if (ImGui::IsMouseClicked(0)) {
-                // Item interaktif (slider/button/checkbox/combo/selectable)
-                // tetap menang: drag yang mulai di atasnya bukan scroll.
-                s_dragScroll = inContent && !ImGui::IsAnyItemHovered()
-                            && !ImGui::IsAnyItemActive();
-                s_dragStartY = mp.y;
-                s_dragStartScroll = s_scrollTarget;
-                s_scrollVel = 0.0f;
-            }
-            if (s_dragScroll && ImGui::IsMouseDown(0)) {
-                float prevTarget = s_scrollTarget;
-                s_scrollTarget = s_dragStartScroll - (mp.y - s_dragStartY);
-                if (s_scrollTarget < 0.0f) s_scrollTarget = 0.0f;
-                if (s_scrollTarget > maxScroll) s_scrollTarget = maxScroll;
-                // Kecepatan buat fling, dihaluskan biar tidak loncat.
-                float instVel = (s_scrollTarget - prevTarget) / dt;
-                s_scrollVel = s_scrollVel * 0.7f + instVel * 0.3f;
-            } else {
-                if (s_dragScroll && !ImGui::IsMouseDown(0)) s_dragScroll = false;
-                // Fling: target meluncur, kecepatan meluruh eksponensial.
-                if (fabsf(s_scrollVel) > 1.0f) {
-                    s_scrollTarget += s_scrollVel * dt;
-                    s_scrollVel *= expf(-3.5f * dt);
-                    if (s_scrollTarget < 0.0f) { s_scrollTarget = 0.0f; s_scrollVel = 0.0f; }
-                    if (s_scrollTarget > maxScroll) { s_scrollTarget = maxScroll; s_scrollVel = 0.0f; }
-                } else {
-                    s_scrollVel = 0.0f;
-                    // Scrollbar bawaan / ganti tab: target ngikut posisi
-                    // asli biar tidak ditarik balik lerp.
-                    if (!ImGui::IsMouseDown(0)
-                        && fabsf(ImGui::GetScrollY() - s_scrollTarget) > 2.0f
-                        && fabsf(ImGui::GetScrollY() - s_scrollTarget) > maxScroll * 0.5f) {
-                        s_scrollTarget = ImGui::GetScrollY();
-                    }
-                }
-            }
-            // Lerp posisi asli ke target: cepat pas drag (tetap nempel
-            // jari tapi halus), sedikit lebih lambat pas fling.
-            float cur = ImGui::GetScrollY();
-            float rate = s_dragScroll ? 18.0f : 12.0f;
-            float next = cur + (s_scrollTarget - cur) * (1.0f - expf(-rate * dt));
-            if (fabsf(s_scrollTarget - next) < 0.5f) next = s_scrollTarget;
-            ImGui::SetScrollY(next);
+            static DragScrollState s_contentScroll;
+            drag_scroll_lerp(s_contentScroll, g_showShaderWindow);
         }
         if (g_tab == 0) {
             ImGui::TextWrapped("Graphic - sama kayak DISPLAY bawaan game");
@@ -644,6 +666,10 @@ void imgui_menu_frame() {
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                              ImGuiWindowFlags_NoCollapse)) {
                 big_close_hitbox(&g_showShaderWindow);
+                {
+                    static DragScrollState s_shaderScroll;
+                    drag_scroll_lerp(s_shaderScroll, false);
+                }
                 ImGui::Text("Shaders folder: files/shaders/");
                 if (ImGui::Button("Reload")) { post_shader_reload(); }
                 ImGui::SameLine();
