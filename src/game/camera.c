@@ -3406,6 +3406,9 @@ void update_camera(struct Camera *c) {
             yaw = g_sCustomYaw;
             pitch = g_sCustomPitch;
             dist = gCameraZoomDist; // jarak user, JANGAN ditimpa
+            // NoClip: kamera rapat ke Mario biar ikut nembus
+            // objek, tidak ketinggalan di sisi lain dinding.
+            if (Cheats.NoClip && dist > 300.0f) dist = 300.0f;
             // COLLISION VANILLA + CEK JALUR: collide_with_walls bawaan, tapi tiap 20 unit sepanjang Mario -> kamera, bukan cuma ujung
             int _groundOccluded = 0; // cuma ground yg boleh nggeser kamera ke atas kepala Mario
             {
