@@ -153,6 +153,8 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         else if (c == 0x3E) out[o++] = '\'';
         else if (c == 0x3F || c == 0x6E) out[o++] = '.';
         else if (c == 0x6F) out[o++] = ',';
+        else if (c == 0x5B) out[o++] = '['; // simbol input Nintendo [C]/[R]/[A]/[B]/[Z]
+        else if (c == 0x5D) out[o++] = ']';
         else if (c == DIALOG_CHAR_SPACE) out[o++] = ' ';
         else if (c == DIALOG_CHAR_SLASH) out[o++] = '/';
         else if (c == DIALOG_CHAR_MULTI_THE) { memcpy(out + o, "the", 3); o += 3; }

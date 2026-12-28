@@ -941,25 +941,64 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImDrawList *dl = ImGui::GetWindowDrawList();
             ImVec2 av(pos.x + avatarR, pos.y + avatarR);
             dl->AddCircleFilled(av, avatarR, avatarCols[ic], 32);
-            ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.05f, icons[ic],
+            ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.55f, icons[ic],
                                        IM_COL32(255, 255, 255, 255));
             float bubbleX = pos.x + avatarR * 2.0f + 12.0f;
-            float bubbleW = avail - avatarR * 2.0f - 24.0f;
-            float wrapW = bubbleW - 24.0f;
+            float bubbleW = avail - avatarR * 2.0f - 28.0f;
+            float wrapW = bubbleW - 28.0f;
             ImVec2 nameSize = ImGui::CalcTextSize(gDialogLogName[i]);
             ImVec2 textSize = ImGui::CalcTextSize(gDialogLogText[i], NULL,
                                                   false, wrapW);
-            float bubbleH = nameSize.y + textSize.y + 22.0f;
+            float bubbleH = nameSize.y + textSize.y + 26.0f;
             dl->AddRectFilled(ImVec2(bubbleX, pos.y),
                               ImVec2(bubbleX + bubbleW, pos.y + bubbleH),
                               IM_COL32(38, 52, 74, 255), 14.0f);
-            dl->AddText(ImVec2(bubbleX + 12.0f, pos.y + 7.0f),
+            dl->AddText(ImVec2(bubbleX + 14.0f, pos.y + 8.0f),
                         avatarCols[ic], gDialogLogName[i]);
-            ImGui::SetCursorScreenPos(ImVec2(bubbleX + 12.0f,
-                                             pos.y + 9.0f + nameSize.y));
-            ImGui::PushTextWrapPos(bubbleX + 12.0f + wrapW);
-            ImGui::TextUnformatted(gDialogLogText[i]);
-            ImGui::PopTextWrapPos();
+            // Teks di-clip ketat di dalam bubble; token input
+            // Nintendo [C]/[R]/[A]/[B]/[Z] digambar bold + warna
+            // kuning biar kebaca sebagai simbol tombol.
+            ImVec2 textPos(bubbleX + 14.0f, pos.y + 11.0f + nameSize.y);
+            dl->PushClipRect(ImVec2(bubbleX + 4.0f, pos.y + 4.0f),
+                             ImVec2(bubbleX + bubbleW - 4.0f,
+                                    pos.y + bubbleH - 4.0f), true);
+            {
+                const char *t = gDialogLogText[i];
+                float x = textPos.x, y = textPos.y;
+                float lineH = ImGui::GetTextLineHeight();
+                float spaceW = ImGui::CalcTextSize(" ").x;
+                const char *word = t;
+                for (const char *p2 = t; ; p2++) {
+                    if (*p2 == ' ' || *p2 == '\0') {
+                        int len = (int)(p2 - word);
+                        if (len > 0) {
+                            ImVec2 ws = ImGui::CalcTextSize(word, word + len);
+                            if (x + ws.x > textPos.x + wrapW
+                                && x > textPos.x) {
+                                x = textPos.x; y += lineH;
+                            }
+                            bool isBtn = (len >= 3 && word[0] == '['
+                                          && word[len - 1] == ']');
+                            if (isBtn) {
+                                // bold semu: gambar 3x geser 1px
+                                for (int k = 0; k < 3; k++)
+                                    dl->AddText(ImVec2(x + (k == 1 ? 1.0f : 0.0f),
+                                                       y + (k == 2 ? 1.0f : 0.0f)),
+                                                IM_COL32(255, 210, 80, 255),
+                                                word, word + len);
+                            } else {
+                                dl->AddText(ImVec2(x, y),
+                                            IM_COL32(240, 245, 255, 255),
+                                            word, word + len);
+                            }
+                            x += ws.x + spaceW;
+                        }
+                        if (*p2 == '\0') break;
+                        word = p2 + 1;
+                    }
+                }
+            }
+            dl->PopClipRect();
             ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + bubbleH + 12.0f));
             ImGui::Dummy(ImVec2(avail, 1.0f));
         }
