@@ -95,12 +95,17 @@ if [ -n "$unexpected" ]; then
     exit 1
 fi
 
-"$ZIP" -q -r "$WORK/unsigned.apk" .
+# resources.arsc MUST be stored uncompressed: with targetSdk >= 30
+# Android 11+ rejects the APK at parse time
+# (INSTALL_PARSE_FAILED_RESOURCES_ARSC_COMPRESSED, shown as
+# "There was a problem parsing the package").
+"$ZIP" -q -0 "$WORK/unsigned.apk" resources.arsc
+"$ZIP" -q -r "$WORK/unsigned.apk" . -x resources.arsc
 cd "$ROOT"
 
 # 5. Align, then sign with the same cert/key as shipped builds so the
 #    APK installs as an update (private processed data is preserved).
-"$ZIPALIGN" -f 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+"$ZIPALIGN" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 mkdir -p "$(dirname "$OUT")"
 cp "$WORK/aligned.apk" "$OUT"
 "$APKSIGNER" sign --cert certificate.pem --key key.pk8 "$OUT"
