@@ -3481,9 +3481,14 @@ void update_camera(struct Camera *c) {
                     }
                 }
                 gCheckingSurfaceCollisionsForCamera = _prevCamCheck;
-                if (wantDist < sCamEffDist) sCamEffDist = wantDist;
+                if (Cheats.NoClip) {
+                    // NoClip: kamera langsung ngikut Mario keluar
+                    // objek, tanpa occlusion/smoothing penahan.
+                    sCamEffDist = dist;
+                    _groundOccluded = 0;
+                } else if (wantDist < sCamEffDist) sCamEffDist = wantDist;
                 else { sCamEffDist += (wantDist - sCamEffDist) * 0.12f; if (sCamEffDist > wantDist) sCamEffDist = wantDist; }
-                dist = sCamEffDist;
+                if (!Cheats.NoClip) dist = sCamEffDist;
             }
             vec3f_set_dist_and_angle(c->focus, c->pos, dist, pitch, yaw);
             // CLAMP AKHIR: kamera gak boleh di bawah lantai / di atas atap di posisinya
