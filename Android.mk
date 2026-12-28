@@ -21,8 +21,11 @@ TEXTSAVES ?= 0
 # Enable extended options menu by default
 EXT_OPTIONS_MENU ?= 1
 
-# Load resources from external files
-EXTERNAL_DATA ?= 0
+# Load resources from external files. Default 1: the APK ships no
+# game assets (Java gate extracts the user's baserom at first run).
+# Run tools/gen_external_stubs.py --out build/$(VERSION)_pc first
+# so the name-string .inc.c / skybox tables exist without a ROM.
+EXTERNAL_DATA ?= 1
 BASEDIR ?= res
 
 ifeq ($(VERSION),jp)
@@ -78,7 +81,7 @@ ULTRA_C_FILES := $(addprefix $(LOCAL_PATH)/lib/src/,$(ULTRA_C_FILES))
 GODDARD_C_FILES := $(foreach dir,$(GODDARD_SRC_DIRS),$(wildcard $(dir)/*.c))
 
 GENERATED_C_FILES := $(PC_BUILD_DIR)/assets/mario_anim_data.c $(PC_BUILD_DIR)/assets/demo_data.c \
-  $(addprefix $(PC_BUILD_DIR)/bin/,$(addsuffix _skybox.c,$(notdir $(basename $(wildcard $(LOCAL_PATH)/textures/skyboxes/*.png)))))
+  $(addprefix $(PC_BUILD_DIR)/bin/,$(addsuffix _skybox.c,bbh bidw bitfs bits ccm cloud_floor clouds ssl water wdw))
 
 LOCAL_SHORT_COMMANDS := true
 LOCAL_SHARED_LIBRARIES := SDL2

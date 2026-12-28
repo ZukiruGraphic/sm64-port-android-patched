@@ -48,8 +48,9 @@ TEXTURE_FIX ?= 0
 EXT_OPTIONS_MENU ?= 1
 # Disable text-based save-files by default
 TEXTSAVES ?= 0
-# Load resources from external files
-EXTERNAL_DATA ?= 0
+# Load resources from external files. Default set after OS detection
+# below: 1 on Android (the APK ships no game assets; the Java gate
+# extracts the user's baserom at first run), 0 elsewhere.
 # Enable Discord Rich Presence
 DISCORDRPC ?= 0
 
@@ -99,8 +100,20 @@ ifeq ($(TARGET_WEB),0)
       ifeq ($(shell dpkg -s apksigner | grep Version | sed "s/Version: //"),0.7-2)
         OLD_APKSIGNER := 1
       endif
+      # ROM-less APK: see EXTERNAL_DATA/NOEXTRACT defaults below.
+      NOEXTRACT ?= 1
     endif
   endif
+endif
+
+# Android APK is ROM-less and buildable without baserom.<version>.z64:
+# name-string stubs come from assets.json metadata
+# (tools/gen_external_stubs.py), extract_assets.py is skipped.
+# Override with EXTERNAL_DATA=0 NOEXTRACT=0 for a legacy build.
+ifeq ($(TARGET_ANDROID),1)
+  EXTERNAL_DATA ?= 1
+else
+  EXTERNAL_DATA ?= 0
 endif
 
 # MXE overrides
@@ -304,7 +317,7 @@ LEVEL_DIRS := $(patsubst levels/%,%,$(dir $(wildcard levels/*/header.h)))
 # Directories containing source files
 
 # Hi, I'm a PC
-SRC_DIRS := src src/engine src/game src/audio src/menu src/buffers actors levels bin data assets src/pc src/pc/gfx src/pc/audio src/pc/controller src/pc/fs src/pc/fs/packtypes imgui
+SRC_DIRS := src src/engine src/game src/audio src/menu src/buffers actors levels bin data assets src/pc src/pc/extract src/pc/gfx src/pc/audio src/pc/controller src/pc/fs src/pc/fs/packtypes imgui
 ASM_DIRS :=
 
 ifeq ($(DISCORDRPC),1)
@@ -376,8 +389,9 @@ CXX_FILES := $(foreach dir,$(SRC_DIRS),$(wildcard $(dir)/*.cpp))
 S_FILES := $(foreach dir,$(ASM_DIRS),$(wildcard $(dir)/*.s))
 GODDARD_C_FILES := $(foreach dir,$(GODDARD_SRC_DIRS),$(wildcard $(dir)/*.c))
 
+SKYBOX_NAMES := bbh bidw bitfs bits ccm cloud_floor clouds ssl water wdw
 GENERATED_C_FILES := $(BUILD_DIR)/assets/mario_anim_data.c $(BUILD_DIR)/assets/demo_data.c \
-  $(addprefix $(BUILD_DIR)/bin/,$(addsuffix _skybox.c,$(notdir $(basename $(wildcard textures/skyboxes/*.png)))))
+  $(addprefix $(BUILD_DIR)/bin/,$(addsuffix _skybox.c,$(SKYBOX_NAMES)))
 
 ULTRA_C_FILES := \
   alBnkfNew.c \
@@ -747,11 +761,13 @@ else
 endif
 
 ifeq ($(EXTERNAL_DATA),1)
+ifneq ($(TARGET_ANDROID),1)
 
 BASEPACK_PATH := $(BUILD_DIR)/$(BASEDIR)/$(BASEPACK)
 BASEPACK_LST := $(BUILD_DIR)/basepack.lst
 
-# depend on resources as well
+# depend on resources as well (PC only: Android extracts at runtime,
+# the APK must not contain base.zip or any game assets)
 all: $(BASEPACK_PATH)
 
 # phony target for building resources
@@ -786,6 +802,7 @@ $(BASEPACK_LST): $(EXE_DEPEND)
 $(BASEPACK_PATH): $(BASEPACK_LST)
 	@$(PYTHON) $(TOOLS_DIR)/mkzip.py $(BASEPACK_LST) $(BASEPACK_PATH)
 
+endif
 endif
 
 clean:
@@ -903,9 +920,20 @@ $(BUILD_DIR)/%: %.png
 
 endif
 
+ifeq ($(NOEXTRACT),1)
+# ROM-less: the .inc.c is just the external file name (EXTERNAL_DATA).
+# Generate it from the target path; no extracted .png is required.
+# (tools/gen_external_stubs.py pre-generates the full set; this rule
+# covers anything it missed, e.g. other-region textures.)
+$(BUILD_DIR)/%.inc.c:
+	@mkdir -p $(dir $@)
+	@$(PYTHON) $(TOOLS_DIR)/zeroterm.py "$(patsubst $(BUILD_DIR)/%.inc.c,%,$@)" | hexdump -v -e '1/1 "0x%X,"' > $@
+	@echo >> $@
+else
 $(BUILD_DIR)/%.inc.c: $(BUILD_DIR)/% %.png
 	hexdump -v -e '1/1 "0x%X,"' $< > $@
 	echo >> $@
+endif
 
 ifeq ($(EXTERNAL_DATA),0)
 
@@ -1009,9 +1037,16 @@ $(SOUND_BIN_DIR)/%.o: $(SOUND_BIN_DIR)/%.s
 	$(AS) $(ASFLAGS) -o $@ $<
 
 ifeq ($(EXTERNAL_DATA),1)
-
+ifeq ($(NOEXTRACT),1)
+# ROM-less: name string only; assembling sound binaries needs extracted
+# samples/sequences, which the runtime extractor produces instead.
+$(SOUND_BIN_DIR)/%.inc.c:
+	@mkdir -p $(dir $@)
+	$(ZEROTERM) "sound/$(patsubst $(SOUND_BIN_DIR)/%.inc.c,%,$@)" | hexdump -v -e '1/1 "0x%X,"' > $@
+else
 $(SOUND_BIN_DIR)/%.inc.c: $(SOUND_BIN_DIR)/%
 	$(ZEROTERM) "$(patsubst $(BUILD_DIR)/%,%,$^)" | hexdump -v -e '1/1 "0x%X,"' > $@
+endif
 
 else
 
@@ -1035,8 +1070,16 @@ $(BUILD_DIR)/include/level_headers.h: levels/level_headers.h.in
 $(BUILD_DIR)/assets/mario_anim_data.c: $(wildcard assets/anims/*.inc.c)
 	$(PYTHON) tools/mario_anims_converter.py > $@
 
+ifeq ($(NOEXTRACT),1)
+# Demo inputs are ROM data: generate a zeroed stub of identical layout
+# plus demo_data_load_external() (loads demos/*.bin from processed res).
+$(BUILD_DIR)/assets/demo_data.c: assets/demo_data.json assets.json tools/gen_external_stubs.py
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/gen_external_stubs.py --version $(VERSION) --out $(BUILD_DIR)
+else
 $(BUILD_DIR)/assets/demo_data.c: assets/demo_data.json $(wildcard assets/demos/*.bin)
 	$(PYTHON) tools/demo_data_converter.py assets/demo_data.json $(VERSION_CFLAGS) > $@
+endif
 
 # Source code
 $(BUILD_DIR)/levels/%/leveldata.o: OPT_FLAGS := -g
@@ -1112,23 +1155,16 @@ $(BUILD_DIR)/%.o: %.s
 ifeq ($(TARGET_ANDROID),1)
 APK_FILES := $(shell find android/ -type f)
 
-$(APK): $(EXE) $(APK_FILES)
-	cp -r android $(BUILD_DIR) && \
-	cp $(PREFIX)/lib/libc++_shared.so $(BUILD_DIR)/android/lib/$(ARCH_APK)/ && \
-	cp $(EXE) $(BUILD_DIR)/android/lib/$(ARCH_APK)/ && \
-	cd $(BUILD_DIR)/android && \
-	zip -r ../../../$@ ./* && \
-	cd ../../.. && \
-	rm -rf $(BUILD_DIR)/android
+# ROM-less APK: Java gate activity (android/java) + SDL 2.0.12 Java
+# sources are compiled with aapt2/javac/d8, assembled with libmain.so,
+# libSDL2/libhidapi, libc++_shared and the custom touchcontrols assets,
+# zipaligned and signed with the same certificate.pem/key.pk8.
+# tools/build_apk.sh asserts no base.zip/baserom/game assets are inside.
+$(APK_SIGNED): $(EXE) $(APK_FILES) tools/build_apk.sh
+	ARCH_APK=$(ARCH_APK) PREFIX=$(PREFIX) tools/build_apk.sh $(EXE) $@
 
-ifeq ($(OLD_APKSIGNER),1)
-$(APK_SIGNED): $(APK)
-	apksigner $(BUILD_DIR)/keystore $< $@
-else
-$(APK_SIGNED): $(APK)
-	cp $< $@
-	apksigner sign --cert certificate.pem --key key.pk8 $@
-endif
+.PHONY: apk
+apk: $(APK_SIGNED)
 endif
 
 $(EXE): $(O_FILES) $(MIO0_FILES:.mio0=.o) $(SOUND_OBJ_FILES) $(ULTRA_O_FILES) $(GODDARD_O_FILES) $(BUILD_DIR)/$(RPC_LIBS)

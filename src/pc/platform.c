@@ -151,19 +151,32 @@ static inline bool copy_userdata(const char *userdir) {
 }
 
 const char *sys_user_path(void) {
-    char path[SYS_MAX_PATH];
+    // static: the old code returned a stack buffer (dangling pointer).
+    static char path[SYS_MAX_PATH];
 
-    const char *basedir = SDL_AndroidGetExternalStoragePath();
-    snprintf(path, sizeof(path), "%s/user", basedir);
+    // Java gate sets SM64_USERPATH=/storage/emulated/0/SuperMario64/user
+    // before libmain loads. Fall back to the legacy external-files dir
+    // when unset (old APK / desktop-style launch).
+    const char *env = getenv("SM64_USERPATH");
+    if (env && env[0]) {
+        snprintf(path, sizeof(path), "%s", env);
+    } else {
+        const char *basedir = SDL_AndroidGetExternalStoragePath();
+        snprintf(path, sizeof(path), "%s/user", basedir);
+    }
 
     if (!fs_sys_dir_exists(path) && !fs_sys_mkdir(path))
         path[0] = 0; // somehow failed, we got no user path
-    else
+    else if (!env)
         copy_userdata(path); // TEMPORARY: try to copy old saves, if any
+    // With SM64_USERPATH set, Java already migrated legacy user/ data.
     return path;
 }
 
 const char *sys_exe_path(void) {
+    // Shaders live in SM64_EXEPATH/shaders (= /0/SuperMario64/shaders).
+    const char *env = getenv("SM64_EXEPATH");
+    if (env && env[0]) return env;
     return SDL_AndroidGetExternalStoragePath();
 }
 #else

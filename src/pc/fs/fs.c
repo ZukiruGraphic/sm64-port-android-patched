@@ -100,9 +100,16 @@ bool fs_init(const char **rodirs, const char *gamedir, const char *writepath) {
 
     // then mount all the gamedirs in them, if the game dir isn't the same
     if (sys_strcasecmp(FS_BASEDIR, fs_gamedir)) {
-        for (const char **p = rodirs; p && *p; ++p)
-            scan_path_dir(fs_convert_path(buf, sizeof(buf), *p), fs_gamedir);
-        scan_path_dir(fs_writepath, fs_gamedir);
+        if (fs_gamedir[0] == '/') {
+            // Absolute gamedir (Android: app-private processed res dir
+            // passed via SM64_GAMEDIR): mount it directly instead of
+            // joining it onto every read-only path.
+            scan_path_dir("", fs_gamedir);
+        } else {
+            for (const char **p = rodirs; p && *p; ++p)
+                scan_path_dir(fs_convert_path(buf, sizeof(buf), *p), fs_gamedir);
+            scan_path_dir(fs_writepath, fs_gamedir);
+        }
     }
 
     // as a special case, mount writepath itself

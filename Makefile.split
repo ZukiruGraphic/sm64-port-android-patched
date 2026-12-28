@@ -3,7 +3,7 @@
 # --------------------------------------
 
 # obtain a list of segments from the *.c files in bin directory
-SEGMENTS := $(notdir $(basename $(wildcard bin/*.c))) $(addprefix $(VERSION)/,$(notdir $(basename $(wildcard bin/$(VERSION)/*.c)))) $(addsuffix _skybox,$(notdir $(basename $(wildcard textures/skyboxes/*.png))))
+SEGMENTS := $(notdir $(basename $(wildcard bin/*.c))) $(addprefix $(VERSION)/,$(notdir $(basename $(wildcard bin/$(VERSION)/*.c)))) $(addsuffix _skybox,bbh bidw bitfs bits ccm cloud_floor clouds ssl water wdw)
 ACTORS := $(filter %/,$(wildcard actors/*/))
 TEXTURE_DIRS := $(addprefix textures/,$(SEGMENTS)) $(ACTORS) textures/crash_screen textures/intro_raw textures/ipl3_raw textures/skybox_tiles textures/touchcontrols
 
@@ -164,10 +164,18 @@ $(eval $(call level_rules,menu,generic)) # Menu (File Select)
 # --------------------------------------
 
 # Ending cake textures are generated in a special way
+ifeq ($(NOEXTRACT),1)
+# ROM-less: name-string table from metadata (identity tile mapping;
+# the runtime extractor writes cake.<0..47> tiles to match).
+$(BUILD_DIR)/levels/ending/cake_eu.inc.c $(BUILD_DIR)/levels/ending/cake.inc.c:
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/gen_external_stubs.py --version $(VERSION) --out $(BUILD_DIR)
+else
 $(BUILD_DIR)/levels/ending/cake_eu.inc.c: levels/ending/cake_eu.png
 	$(SKYCONV) $(SKYCONV_ARGS) --type cake-eu --split $^ $(BUILD_DIR)/levels/ending
 $(BUILD_DIR)/levels/ending/cake.inc.c: levels/ending/cake.png
 	$(SKYCONV) $(SKYCONV_ARGS) --type cake --split $^ $(BUILD_DIR)/levels/ending
+endif
 
 # --------------------------------------
 # Texture Bin Rules
@@ -236,8 +244,17 @@ $(BUILD_DIR)/bin/eu/translation_fr.elf: SEGMENT_ADDRESS := 0x19000000
 # Skybox Rules
 # --------------------------------------
 
+ifeq ($(NOEXTRACT),1)
+# ROM-less: identity-mapping name table. skyconv deduplicates tiles by
+# pixel content, which cannot be reproduced without the ROM; the
+# runtime extractor writes all 64 tiles per skybox to match this table.
+$(BUILD_DIR)/bin/%_skybox.c:
+	@mkdir -p $(dir $@)
+	$(PYTHON) tools/gen_external_stubs.py --version $(VERSION) --out $(BUILD_DIR)
+else
 $(BUILD_DIR)/bin/%_skybox.c: textures/skyboxes/%.png
 	$(SKYCONV) $(SKYCONV_ARGS) --type sky --split $^ $(BUILD_DIR)/bin
+endif
 
 $(BUILD_DIR)/bin/%_skybox.elf: SEGMENT_ADDRESS := 0x0A000000
 

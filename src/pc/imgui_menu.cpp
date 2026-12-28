@@ -1,4 +1,6 @@
 #include <string>
+#include <stdio.h>
+#include <stdlib.h>
 #include <utility>
 #include <math.h>
 #include "ic_delete_rgba.h"
@@ -8,7 +10,8 @@
 #include <GLES2/gl2.h>
 #include "imgui.h"
 #include "imgui_icon_ext.h"
-#include "npc_icons.h"
+// npc_icons.h removed: embedded NPC artwork must not ship in the APK
+// (ROM-less build). Dialog log uses the generic glyph fallback below.
 #include "imgui_internal.h" // ClearActiveID: lepas item pas touch release
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl3.h"
@@ -849,7 +852,7 @@ void imgui_menu_frame() {
                     static DragScrollState s_shaderScroll;
                     drag_scroll_lerp(s_shaderScroll, false);
                 }
-                ImGui::Text("Shaders folder: files/shaders/");
+                ImGui::Text("Shaders folder: SuperMario64/shaders/");
                 if (ImGui::Button("Reload")) { post_shader_reload(); }
                 ImGui::SameLine();
                 if (ImGui::Button("Scan")) { post_shader_scan(); }
@@ -988,7 +991,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 bool showCenter = g_showCenter != 0;
                 if (ImGui::Checkbox("Show Center Lines", &showCenter)) { g_showCenter = showCenter ? 1 : 0; configfile_save(configfile_name()); }
             }
-            if (ImGui::Button("Reset Position")) { remove("/sdcard/Android/data/com.vdavid003.sm64port/files/user/btn_pos.txt"); extern int hasCustom[]; for (int i = 0; i < 32; i++) hasCustom[i] = 0; g_snapGrid = 1; g_gridSize = 50.0f; g_showCenter = 1; configfile_save(configfile_name()); }
+            if (ImGui::Button("Reset Position")) { { char btnpath[1024]; const char *up = getenv("SM64_USERPATH"); snprintf(btnpath, sizeof(btnpath), "%s/btn_pos.txt", up && up[0] ? up : "/sdcard/Android/data/com.vdavid003.sm64port/files/user"); remove(btnpath); } extern int hasCustom[]; for (int i = 0; i < 32; i++) hasCustom[i] = 0; g_snapGrid = 1; g_gridSize = 50.0f; g_showCenter = 1; configfile_save(configfile_name()); }
         } else if (g_tab == 3) {
             ImGui::TextWrapped("Hacks - sama kayak CHEATS bawaan game");
             ImGui::Separator();
@@ -1061,31 +1064,10 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImVec2 av(pos.x + avatarR, pos.y + avatarR);
             dl->AddCircleFilled(av, avatarR, avatarCols[ic < 5 ? ic : 0], 32);
             {
-                // Profil NPC dari asset gambar (zip Shizeu), texture
-                // dibuat sekali per icon. Tanpa asset: glyph font.
-                static unsigned int s_npcTex[17] = {0};
-                const unsigned char *img = (ic >= 0 && ic < 17)
-                                               ? kNpcIcons[ic] : nullptr;
-                if (img != nullptr) {
-                    if (s_npcTex[ic] == 0) {
-                        glGenTextures(1, &s_npcTex[ic]);
-                        glBindTexture(GL_TEXTURE_2D, s_npcTex[ic]);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
-                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, NPC_ICON_SIZE, NPC_ICON_SIZE, 0,
-                                     GL_RGBA, GL_UNSIGNED_BYTE, img);
-                    }
-                    dl->AddImageRounded(
-                        ImTextureRef((ImTextureID)(intptr_t)s_npcTex[ic]),
-                        ImVec2(av.x - avatarR, av.y - avatarR),
-                        ImVec2(av.x + avatarR, av.y + avatarR),
-                        ImVec2(0, 0), ImVec2(1, 1),
-                        IM_COL32(255, 255, 255, 255), avatarR);
-                } else {
-                    ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.55f,
-                                               icons[ic < 5 ? ic : 0],
-                                               IM_COL32(255, 255, 255, 255));
-                }
+                // Generic glyph avatar (no embedded NPC artwork in APK).
+                ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.55f,
+                                           icons[ic < 5 ? ic : 0],
+                                           IM_COL32(255, 255, 255, 255));
             }
             float bubbleX = pos.x + avatarR * 2.0f + 12.0f;
             float bubbleW = avail - avatarR * 2.0f - 28.0f;

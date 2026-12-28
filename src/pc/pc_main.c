@@ -236,21 +236,34 @@ void move_to_new_dir_user(char* file) {
 
 void main_func(void) {
 #ifdef __ANDROID__
-    //Move old stuff to new path
-    const char *basedir = SDL_AndroidGetExternalStoragePath();
+    // Java gate sets SM64_GAMEDIR to the app-private processed res dir
+    // (getFilesDir()/res) before libmain loads. Only fall back to the
+    // legacy Android/data/.../files/res layout when it is unset.
+    const char *env_gamedir = getenv("SM64_GAMEDIR");
     char gamedir[SYS_MAX_PATH];
-    snprintf(gamedir, sizeof(gamedir), "%s/%s", basedir, gCLIOpts.GameDir[0] ? gCLIOpts.GameDir : FS_BASEDIR);
-    if (stat(gamedir, NULL) == -1) {
-        mkdir(gamedir, 0770);
+    if (env_gamedir && env_gamedir[0]) {
+        snprintf(gamedir, sizeof(gamedir), "%s", env_gamedir);
+    } else {
+        //Move old stuff to new path
+        const char *basedir = SDL_AndroidGetExternalStoragePath();
+        snprintf(gamedir, sizeof(gamedir), "%s/%s", basedir, gCLIOpts.GameDir[0] ? gCLIOpts.GameDir : FS_BASEDIR);
+        if (stat(gamedir, NULL) == -1) {
+            mkdir(gamedir, 0770);
+        }
+        move_to_new_dir("sound");
+        move_to_new_dir("gfx");
+        move_to_new_dir("base.zip");
     }
-    move_to_new_dir("sound");
-    move_to_new_dir("gfx");
-    move_to_new_dir("base.zip");
 #else
     const char *gamedir = gCLIOpts.GameDir[0] ? gCLIOpts.GameDir : FS_BASEDIR;
 #endif
     const char *userpath = gCLIOpts.SavePath[0] ? gCLIOpts.SavePath : sys_user_path();
     fs_init(sys_ropaths, gamedir, userpath);
+#ifdef EXTERNAL_DATA
+    // Attract-demo inputs are ROM data, not embedded: load demos/*.bin
+    // from the processed res dir if the extractor wrote them.
+    { extern void demo_data_load_external(void); demo_data_load_external(); }
+#endif
     configfile_load(configfile_name()); // LOAD DARI FILE YANG SAMA KAYAK SAVE! Biar gak ke-reset!
 // HAPUS SAVESTATE: // // mkdir savestate AMAN - cek userpath NULL dulu!
 // HAPUS SAVESTATE: // { const char *sp = fs_get_write_path("savestate"); if (sp && sp[0]) mkdir(sp, 0777); } // AMAN - pake fs_writepath, bukan userpath dangling!
