@@ -110,6 +110,60 @@ s8 gDialogBoxType = DIALOG_TYPE_ROTATE;
 s16 gDialogID = -1;
 s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
+// Log dialog: semua dialog yang muncul disimpan berurutan buat
+// ditampilin di menu ImGui gaya aplikasi chat.
+char gDialogLogText[256][384];
+char gDialogLogName[256][32];
+s32 gDialogLogIcon[256]; // 0 NPC, 1 Lakitu, 2 Peach, 3 papan, 4 boss
+s32 gDialogLogCount = 0;
+static s16 sDialogLogLastID = -1;
+static s16 sDialogLogLastPos = -1;
+static void dialog_log_capture(struct DialogEntry *dialog) {
+    if (gDialogBoxState != DIALOG_STATE_VERTICAL) return;
+    if (gDialogID == sDialogLogLastID && gDialogTextPos == sDialogLogLastPos) return;
+    sDialogLogLastID = gDialogID;
+    sDialogLogLastPos = gDialogTextPos;
+    if (gDialogLogCount >= 256) return;
+    const char *name = "NPC";
+    s32 icon = 0;
+    switch (gDialogID) {
+        case 34: name = "Lakitu Bros."; icon = 1; break;
+        case 20: case 21: case 22: name = "Peach"; icon = 2; break;
+        case 17: case 114: case 128: case 117: case 150:
+            name = "Boss"; icon = 4; break;
+        default:
+            if (gDialogBoxType == DIALOG_TYPE_ZOOM) { name = "Papan"; icon = 3; }
+            break;
+    }
+    snprintf(gDialogLogName[gDialogLogCount], 32, "%s", name);
+    gDialogLogIcon[gDialogLogCount] = icon;
+    // Decode satu halaman teks dialog ke ASCII.
+    u8 *str = segmented_to_virtual(dialog->str);
+    char *out = gDialogLogText[gDialogLogCount];
+    s32 o = 0, line = 1;
+    for (s32 i = gDialogTextPos; str[i] != DIALOG_CHAR_TERMINATOR && o < 370; i++) {
+        u8 c = str[i];
+        if (c == DIALOG_CHAR_NEWLINE) {
+            line++;
+            if (line > dialog->linesPerBox) break;
+            out[o++] = ' ';
+        } else if (c <= 0x09) out[o++] = '0' + c;
+        else if (c >= 0x0A && c <= 0x23) out[o++] = 'A' + (c - 0x0A);
+        else if (c >= 0x24 && c <= 0x3D) out[o++] = 'a' + (c - 0x24);
+        else if (c == 0x3E) out[o++] = '\'';
+        else if (c == 0x3F || c == 0x6E) out[o++] = '.';
+        else if (c == 0x6F) out[o++] = ',';
+        else if (c == DIALOG_CHAR_SPACE) out[o++] = ' ';
+        else if (c == DIALOG_CHAR_SLASH) out[o++] = '/';
+        else if (c == DIALOG_CHAR_MULTI_THE) { memcpy(out + o, "the", 3); o += 3; }
+        else if (c == DIALOG_CHAR_MULTI_YOU) { memcpy(out + o, "you", 3); o += 3; }
+        else if (c == DIALOG_CHAR_STAR_COUNT) {
+            o += snprintf(out + o, 384 - o, "%d", gDialogVariable);
+        }
+    }
+    out[o] = 0;
+    gDialogLogCount++;
+}
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
 #endif
@@ -1861,6 +1915,7 @@ void render_dialog_entries(void) {
             break;
     }
 
+    dialog_log_capture(dialog);
     render_dialog_box_type(dialog, dialog->linesPerBox);
 
     gDPSetScissor(gDisplayListHead++, G_SC_NON_INTERLACE,

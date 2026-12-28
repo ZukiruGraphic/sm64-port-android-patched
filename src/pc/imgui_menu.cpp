@@ -29,6 +29,7 @@ extern const char *fs_get_write_path(const char *path);
 }
 
 static bool g_imgui_visible = false;
+static bool g_showDialogLog = false;
 static bool g_imgui_show_demo = false;
 static int g_tab = 0;
 static char sToast[64] = "";
@@ -147,7 +148,7 @@ void imgui_menu_process_event(void *ev) {
         // nekan jadi jari menu; jari lain diabaikan total biar tidak
         // nimpa MousePos/MouseDown (scroll loncat) dan tidak bocor
         // jadi move/camera di luar menu.
-        if (g_imgui_visible) {
+        if (g_imgui_visible || g_showDialogLog) {
             if (event->type == SDL_FINGERDOWN && s_menuFingerId == 0)
                 s_menuFingerId = event->tfinger.fingerId;
             if (event->tfinger.fingerId != s_menuFingerId) return;
@@ -246,6 +247,9 @@ bool imgui_wants_capture() {
         ImVec2 p = io.MousePos;
         float dx = p.x - c.x, dy = p.y - c.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
+        ImVec2 lc(c.x - R * 2.0f - 14.0f, c.y); // tombol log dialog
+        dx = p.x - lc.x; dy = p.y - lc.y;
+        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
         return false;
     }
     // Menu kebuka: semua input punya menu, di mana pun jarinya.
@@ -260,7 +264,7 @@ void imgui_show_toast(const char *text) {
     sToastTimer = 3.0f;
 }
 bool imgui_menu_is_visible() { return g_imgui_visible; }
-int imgui_menu_open(void) { return g_imgui_visible ? 1 : 0; }
+int imgui_menu_open(void) { return (g_imgui_visible || g_showDialogLog) ? 1 : 0; }
 
 // Hitbox tombol close (X title bar) digedein: tombol tak terlihat
 // selebar ~1.9x tinggi title bar di pojok kanan atas window, X aslinya
@@ -898,8 +902,72 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         if (g_imgui_show_demo) {
             ImGui::ShowDemoWindow(&g_imgui_show_demo);
         }
+    } else if (g_showDialogLog) {
+        // Log dialog gaya aplikasi chat: avatar icon karakter/NPC,
+        // nama, bubble teks, berurutan dari yang pertama muncul.
+        extern char gDialogLogText[256][384];
+        extern char gDialogLogName[256][32];
+        extern int gDialogLogIcon[256];
+        extern int gDialogLogCount;
+        ImVec2 disp = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f),
+                                ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(disp.x * 0.88f, disp.y * 0.90f),
+                                 ImGuiCond_Always);
+        ImGui::Begin("\xEF\x85\x9C  Log Dialog", &g_showDialogLog,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+        big_close_hitbox(&g_showDialogLog);
+        ImGui::BeginChild("##chatlog", ImVec2(0, 0), true);
+        { static DragScrollState s_logScroll;
+          drag_scroll_lerp(s_logScroll, false); }
+        if (gDialogLogCount == 0) {
+            ImGui::TextWrapped("Belum ada dialog yang muncul.");
+        }
+        const char *icons[] = { "\xEF\x80\x87", "\xEF\x80\xB0",
+                                "\xEF\x80\x84", "\xEF\x81\x9A",
+                                "\xEF\x86\x8D" };
+        ImU32 avatarCols[] = { IM_COL32(70, 130, 200, 255),
+                               IM_COL32(230, 170, 40, 255),
+                               IM_COL32(240, 120, 170, 255),
+                               IM_COL32(140, 110, 70, 255),
+                               IM_COL32(200, 60, 60, 255) };
+        float avail = ImGui::GetContentRegionAvail().x;
+        float avatarR = ImGui::GetTextLineHeight() * 1.1f;
+        for (int i = 0; i < gDialogLogCount; i++) {
+            int ic = gDialogLogIcon[i];
+            if (ic < 0 || ic > 4) ic = 0;
+            ImVec2 pos = ImGui::GetCursorScreenPos();
+            ImDrawList *dl = ImGui::GetWindowDrawList();
+            ImVec2 av(pos.x + avatarR, pos.y + avatarR);
+            dl->AddCircleFilled(av, avatarR, avatarCols[ic], 32);
+            ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.05f, icons[ic],
+                                       IM_COL32(255, 255, 255, 255));
+            float bubbleX = pos.x + avatarR * 2.0f + 12.0f;
+            float bubbleW = avail - avatarR * 2.0f - 24.0f;
+            float wrapW = bubbleW - 24.0f;
+            ImVec2 nameSize = ImGui::CalcTextSize(gDialogLogName[i]);
+            ImVec2 textSize = ImGui::CalcTextSize(gDialogLogText[i], NULL,
+                                                  false, wrapW);
+            float bubbleH = nameSize.y + textSize.y + 22.0f;
+            dl->AddRectFilled(ImVec2(bubbleX, pos.y),
+                              ImVec2(bubbleX + bubbleW, pos.y + bubbleH),
+                              IM_COL32(38, 52, 74, 255), 14.0f);
+            dl->AddText(ImVec2(bubbleX + 12.0f, pos.y + 7.0f),
+                        avatarCols[ic], gDialogLogName[i]);
+            ImGui::SetCursorScreenPos(ImVec2(bubbleX + 12.0f,
+                                             pos.y + 9.0f + nameSize.y));
+            ImGui::PushTextWrapPos(bubbleX + 12.0f + wrapW);
+            ImGui::TextUnformatted(gDialogLogText[i]);
+            ImGui::PopTextWrapPos();
+            ImGui::SetCursorScreenPos(ImVec2(pos.x, pos.y + bubbleH + 12.0f));
+            ImGui::Dummy(ImVec2(avail, 1.0f));
+        }
+        ImGui::EndChild();
+        ImGui::End();
     } else {
-        // Toggle menu: icon gear Nerd Font, lingkaran di kanan atas.
+        // Toggle menu: icon gear + tombol log dialog (dokumen teks)
+        // di sebelahnya, di bawah minimap.
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         ImGuiIO &io = ImGui::GetIO();
         ImVec2 center = gear_center(io.DisplaySize);
@@ -910,11 +978,18 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
                                               : IM_COL32(18, 28, 44, 215), 48);
         dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
-        // Tengahin dari bbox tinta glyph (ekstensi imgui_icon_ext.h),
-        // bukan kotak advance CalcTextSize yang bikin icon geser.
         ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-gear
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
+        ImVec2 lc(center.x - R * 2.0f - 14.0f, center.y);
+        dx = mp.x - lc.x; dy = mp.y - lc.y;
+        bool hoverLog = (dx * dx + dy * dy <= (R + 8) * (R + 8));
+        dl->AddCircleFilled(lc, R, hoverLog ? IM_COL32(40, 90, 160, 235)
+                                            : IM_COL32(18, 28, 44, 215), 48);
+        dl->AddCircle(lc, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+        ImGuiExt::DrawIconCentered(dl, lc, R * 1.05f, "\xEF\x85\x9C",
+                                   IM_COL32(255, 255, 255, 255)); // nf-fa-file_text
+        if (hoverLog && ImGui::IsMouseClicked(0)) g_showDialogLog = true;
     }
     // Item langsung lepas pas jari diangkat, tapi HARUS sesudah semua
     // widget memproses release frame ini (klik button kepicu pas
