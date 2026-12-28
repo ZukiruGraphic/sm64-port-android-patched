@@ -8,6 +8,7 @@
 #include <GLES2/gl2.h>
 #include "imgui.h"
 #include "imgui_icon_ext.h"
+#include "npc_icons.h"
 #include "imgui_internal.h" // ClearActiveID: lepas item pas touch release
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl3.h"
@@ -936,13 +937,38 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         float avatarR = ImGui::GetTextLineHeight() * 1.1f;
         for (int i = 0; i < gDialogLogCount; i++) {
             int ic = gDialogLogIcon[i];
-            if (ic < 0 || ic > 4) ic = 0;
+            if (ic < 0 || ic > 16) ic = 0;
             ImVec2 pos = ImGui::GetCursorScreenPos();
             ImDrawList *dl = ImGui::GetWindowDrawList();
             ImVec2 av(pos.x + avatarR, pos.y + avatarR);
-            dl->AddCircleFilled(av, avatarR, avatarCols[ic], 32);
-            ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.55f, icons[ic],
-                                       IM_COL32(255, 255, 255, 255));
+            dl->AddCircleFilled(av, avatarR, avatarCols[ic < 5 ? ic : 0], 32);
+            {
+                // Profil NPC dari asset gambar (zip Shizeu), texture
+                // dibuat sekali per icon. Tanpa asset: glyph font.
+                static unsigned int s_npcTex[17] = {0};
+                const unsigned char *img = (ic >= 0 && ic < 17)
+                                               ? kNpcIcons[ic] : nullptr;
+                if (img != nullptr) {
+                    if (s_npcTex[ic] == 0) {
+                        glGenTextures(1, &s_npcTex[ic]);
+                        glBindTexture(GL_TEXTURE_2D, s_npcTex[ic]);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                        glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0,
+                                     GL_RGBA, GL_UNSIGNED_BYTE, img);
+                    }
+                    dl->AddImageRounded(
+                        ImTextureRef((ImTextureID)(intptr_t)s_npcTex[ic]),
+                        ImVec2(av.x - avatarR, av.y - avatarR),
+                        ImVec2(av.x + avatarR, av.y + avatarR),
+                        ImVec2(0, 0), ImVec2(1, 1),
+                        IM_COL32(255, 255, 255, 255), avatarR);
+                } else {
+                    ImGuiExt::DrawIconCentered(dl, av, avatarR * 1.55f,
+                                               icons[ic < 5 ? ic : 0],
+                                               IM_COL32(255, 255, 255, 255));
+                }
+            }
             float bubbleX = pos.x + avatarR * 2.0f + 12.0f;
             float bubbleW = avail - avatarR * 2.0f - 28.0f;
             float wrapW = bubbleW - 28.0f;
@@ -954,7 +980,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                               ImVec2(bubbleX + bubbleW, pos.y + bubbleH),
                               IM_COL32(38, 52, 74, 255), 14.0f);
             dl->AddText(ImVec2(bubbleX + 14.0f, pos.y + 8.0f),
-                        avatarCols[ic], gDialogLogName[i]);
+                        avatarCols[ic < 5 ? ic : 0], gDialogLogName[i]);
             // Teks di-clip ketat di dalam bubble; token input
             // Nintendo [C]/[R]/[A]/[B]/[Z] digambar bold + warna
             // kuning biar kebaca sebagai simbol tombol.

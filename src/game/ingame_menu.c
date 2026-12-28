@@ -126,14 +126,44 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
     if (gDialogLogCount >= 256) return;
     const char *name = "NPC";
     s32 icon = 0;
+    // Index icon profil: 1 Lakitu 2 Peach 3 Papan 4 Bowser 5 Toad
+    // 6 Bob-omb Buddy 7 King Bob-omb 8 Koopa 9 Penguin 10 Hoot
+    // 11 Boo 12 Wiggler 13 Snowman 14 MIPS 15 Ukiki 16 Yoshi
     switch (gDialogID) {
         case 34: name = "Lakitu Bros."; icon = 1; break;
         case 20: case 21: case 22: name = "Peach"; icon = 2; break;
-        case 17: case 114: case 128: case 117: case 150:
-            name = "Boss"; icon = 4; break;
+        case 4: case 47: case 105: case 106:
+            name = "Bob-omb Buddy"; icon = 6; break;
+        case 17: case 116: case 128:
+            name = "King Bob-omb"; icon = 7; break;
+        case 5: case 6: case 7: case 9: case 31: case 41:
+            name = "Koopa the Quick"; icon = 8; break;
+        case 37: case 55: case 56: case 132: case 164:
+            name = "Penguin"; icon = 9; break;
+        case 44: case 45: name = "Hoot"; icon = 10; break;
+        case 107: case 108: name = "Big Boo"; icon = 11; break;
+        case 119: case 120: case 121: case 163:
+            name = "Bowser"; icon = 4; break;
+        case 150: case 151: case 152: case 168:
+            name = "Wiggler"; icon = 12; break;
+        case 109: case 110: case 111: case 153:
+            name = "Snowman"; icon = 13; break;
+        case 84: case 162: name = "MIPS"; icon = 14; break;
+        case 79: case 80: case 100: case 101:
+            name = "Ukiki"; icon = 15; break;
+        case 161: name = "Yoshi"; icon = 16; break;
         default:
             if (gDialogBoxType == DIALOG_TYPE_ZOOM) { name = "Papan"; icon = 3; }
             break;
+    }
+    // Toad dialog ID-nya dari behavior param, kenali dari objek fokus.
+    if (icon == 0 && gCutsceneFocus != NULL) {
+        extern const BehaviorScript bhvToadMessage[];
+        extern const BehaviorScript bhvEndToad[];
+        if (gCutsceneFocus->behavior == bhvToadMessage
+            || gCutsceneFocus->behavior == bhvEndToad) {
+            name = "Toad"; icon = 5;
+        }
     }
     snprintf(gDialogLogName[gDialogLogCount], 32, "%s", name);
     gDialogLogIcon[gDialogLogCount] = icon;
