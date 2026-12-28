@@ -185,10 +185,12 @@ void imgui_menu_process_event(void *ev) {
                       s_dialogStepped = true;
                       int back = dialog_touch_scroll(dy > 0 ? 1 : -1);
                       s_dialogAnchorY = event->tfinger.y;
-                      char buf[64];
-                      if (back > 0) snprintf(buf, sizeof(buf), "Dialog: %d halaman sebelumnya", back);
-                      else snprintf(buf, sizeof(buf), "Dialog: halaman sekarang");
-                      imgui_show_toast(buf);
+                      if (back >= 0) {
+                          char buf[64];
+                          if (back > 0) snprintf(buf, sizeof(buf), "Dialog: %d halaman sebelumnya", back);
+                          else snprintf(buf, sizeof(buf), "Dialog: halaman sekarang");
+                          imgui_show_toast(buf);
+                      }
                   }
               } else if (event->type == SDL_FINGERUP
                          && event->tfinger.fingerId == s_dialogFingerId) {

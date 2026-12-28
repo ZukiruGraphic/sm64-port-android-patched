@@ -121,6 +121,9 @@ static s32 sDialogScrollback = 0; // berapa halaman ke belakang
 static s32 sDialogScrollAnim = 0; // frame animasi geser teks
 static s32 sDialogScrollDir = 0;  // 1 = mundur (teks turun), -1 = maju (teks naik)
 s32 dialog_touch_scroll(s32 dir) {
+    // Kolom dialog belum muncul (OPENING/CLOSING): abaikan total,
+    // tidak ada toast/suara/animasi sebelum dialognya tampil.
+    if (gDialogBoxState != DIALOG_STATE_VERTICAL) return -1;
     s32 _old = sDialogScrollback;
     sDialogScrollback += dir;
     if (sDialogScrollback < 0) sDialogScrollback = 0;
@@ -1836,7 +1839,9 @@ void render_dialog_entries(void) {
             if (sDialogScrollback > 0
                 && ((gPlayer3Controller->buttonPressed & A_BUTTON)
                     || (gPlayer3Controller->buttonPressed & B_BUTTON))) {
-                sDialogScrollback = 0; // tap = balik ke halaman sekarang
+                // Tap pas scrollback = maju SATU halaman dari posisi
+                // scrollback, bukan balik halaman pertama / lompat.
+                dialog_touch_scroll(-1);
             } else if ((gPlayer3Controller->buttonPressed & A_BUTTON)
                 || (gPlayer3Controller->buttonPressed & B_BUTTON)) {
                 if (gLastDialogPageStrPos == -1) {
