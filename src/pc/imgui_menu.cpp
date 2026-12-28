@@ -586,7 +586,9 @@ void imgui_menu_frame() {
         extern int g_joyActive;
         extern float g_joyOriginNX, g_joyOriginNY, g_joyCurNX, g_joyCurNY;
         extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
-        if (g_joyActive) {
+        extern int imgui_cutscene_active(void);
+        // Dialog/cutscene: joystick tidak muncul.
+        if (g_joyActive && !imgui_cutscene_active()) {
             static unsigned int s_joyBaseTex = 0, s_joyKnobTex = 0;
             if (!s_joyBaseTex) {
                 glGenTextures(1, &s_joyBaseTex); glBindTexture(GL_TEXTURE_2D, s_joyBaseTex);

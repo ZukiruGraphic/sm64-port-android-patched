@@ -102,6 +102,11 @@ u32 g_cutsceneTouchFrame = 0;
 static u32 s_skipArmUntil = 0;
 static int s_skipButtonPulse = 0;
 static int s_tapFinger = 0;
+// Cutscene/dialog aktif: flag di-refresh tiap tick mario_execute_cutscene_action.
+int imgui_cutscene_active(void) {
+    return g_cutsceneTouchFrame != 0
+        && gGlobalTimer - g_cutsceneTouchFrame <= 10;
+}
 static float s_tapStartX = 0.0f, s_tapStartY = 0.0f;
 static u32 s_tapStartFrame = 0;
 static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
@@ -167,7 +172,7 @@ void touch_down(struct TouchEvent* event) {
           s_tapStartX = event->x;
           s_tapStartY = event->y;
           s_tapStartFrame = gGlobalTimer;
-          if (event->x < 0.4f && s_moveFinger == 0) {
+          if (event->x < 0.4f && s_moveFinger == 0 && !imgui_cutscene_active()) {
               s_moveFinger = event->touchID;
               s_moveOriginX = CORRECT_TOUCH_X(event->x);
               s_moveOriginY = CORRECT_TOUCH_Y(event->y);
@@ -181,6 +186,19 @@ void touch_down(struct TouchEvent* event) {
 }
 
 void touch_motion(struct TouchEvent* event) {
+    // Dialog/cutscene: joystick batal, tidak boleh muncul.
+    if (imgui_cutscene_active()) { s_moveFinger = 0; g_joyActive = 0; }
+    // Drag pas dialog: lepas input A/B dulu, biar teks yang lagi
+    // scroll bisa dibaca, tidak ke-skip/kecepat sama input nempel.
+    if (event->touchID == s_tapFinger && g_cutsceneTouchDialog
+        && imgui_cutscene_active()) {
+        float _dx = event->x - s_tapStartX;
+        float _dy = event->y - s_tapStartY;
+        if (_dx * _dx + _dy * _dy > 0.03f * 0.03f) {
+            s_skipButtonPulse = 0;
+            s_skipArmUntil = 0;
+        }
+    }
     // Menu ImGui kebuka: batalkan jari move yang lagi jalan, sentuhan
     // menu tidak boleh bocor jadi gerak Mario.
     { extern int imgui_menu_open(void);
@@ -269,15 +287,19 @@ void touch_up(struct TouchEvent* event) {
         float dx = event->x - s_tapStartX;
         float dy = event->y - s_tapStartY;
         s_tapFinger = 0;
-        // Tap singkat (bukan drag gerak/kamera) pas cutscene yang bisa di-skip:
+        // Tap singkat (bukan drag gerak/kamera) pas cutscene/dialog:
         if (dx * dx + dy * dy < 0.03f * 0.03f
             && gGlobalTimer - s_tapStartFrame <= 20
             && g_cutsceneTouchSkippable
             && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
-            if (gGlobalTimer <= s_skipArmUntil) {
-                // Tap kedua: skip beneran. Dialog = A (lanjut/tutup),
-                // cutscene lain = START (skip bawaan yang udah ada).
-                s_skipButtonPulse = g_cutsceneTouchDialog ? A_BUTTON : START_BUTTON;
+            if (g_cutsceneTouchDialog) {
+                // Dialog memang bukan buat di-skip: tap sekali langsung
+                // A buat lanjutin teks, TANPA toast/arm skip.
+                s_skipButtonPulse = A_BUTTON;
+                s_skipArmUntil = 0;
+            } else if (gGlobalTimer <= s_skipArmUntil) {
+                // Tap kedua: skip cutscene beneran pake START.
+                s_skipButtonPulse = START_BUTTON;
                 s_skipArmUntil = 0;
             } else {
                 extern void imgui_show_toast(const char *text);
