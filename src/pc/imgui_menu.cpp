@@ -175,8 +175,12 @@ void imgui_menu_process_event(void *ev) {
     // cuma bisa pakai tombol A/START/B fisik, di touch jadi stuck.
     { extern unsigned int gActSelectorFrame;
       extern unsigned int gGlobalTimer;
+      extern int g_cutsceneTouchDialog;
+      extern unsigned int g_cutsceneTouchFrame;
+      int dialogAktif = g_cutsceneTouchDialog
+          && gGlobalTimer - g_cutsceneTouchFrame <= 10;
       if (event->type == SDL_FINGERDOWN && !g_imgui_visible
-          && !g_showDialogLog && gActSelectorFrame != 0
+          && !g_showDialogLog && !dialogAktif && gActSelectorFrame != 0
           && gGlobalTimer - gActSelectorFrame <= 10) {
           extern void touchscreen_pulse_button(int);
           touchscreen_pulse_button(0x8000); // A_BUTTON
@@ -247,14 +251,15 @@ void imgui_menu_process_event(void *ev) {
         // menu ImGui TERTUTUP (menu kebuka ditangani di atas).
         // Tombol aksi A/B/Z: jari di lingkaran = tombol ditahan.
         { extern int gameplay_active(void);
-          if (gameplay_active()) {
+          {
+              int gpAktif = gameplay_active();
               ImVec2 disp((float)w, (float)h);
               for (int i = 0; i < 3; i++) {
                   ImVec2 c; float r;
                   action_button_pos(disp, i, &c, &r);
                   float px = event->tfinger.x * w, py = event->tfinger.y * h;
                   float ddx = px - c.x, ddy = py - c.y;
-                  if (event->type == SDL_FINGERDOWN && ddx * ddx + ddy * ddy <= r * r * 1.44f) {
+                  if (gpAktif && event->type == SDL_FINGERDOWN && ddx * ddx + ddy * ddy <= r * r * 1.44f) {
                       s_actFinger[i] = event->tfinger.fingerId;
                       touchscreen_set_held(kActMask[i], 1);
                       return;
@@ -549,6 +554,15 @@ static void drag_scroll_lerp(DragScrollState &st, bool blocked) {
 void imgui_menu_frame() {
     // HAPUS SAVESTATE: savestate_tick dihapus
     if (sToastTimer > 0) sToastTimer -= 1.0f/60.0f;
+    { extern int gameplay_active(void);
+      if (!gameplay_active()) {
+          for (int i = 0; i < 3; i++) {
+              if (s_actFinger[i] != (SDL_FingerID)-1) {
+                  s_actFinger[i] = (SDL_FingerID)-1;
+                  touchscreen_set_held(kActMask[i], 0);
+              }
+          }
+      } }
     g_imgui_fullscreen = configWindow.fullscreen;
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
@@ -597,23 +611,27 @@ void imgui_menu_frame() {
                               C.y - (dx * cfx + dz * cfz) * scale);
             };
             ImDrawList* dl = ImGui::GetBackgroundDrawList();
-            dl->AddCircleFilled(C, R, IM_COL32(10, 18, 28, 205), 64);
+            dl->AddCircleFilled(C, R, IM_COL32(10, 18, 28, 205), 48);
+            // Optimasi minimap (BOB/course berat): titik 40-gon clip
+            // dihitung SEKALI per frame, bukan cos/sin 80x per tri tepi.
+            ImVec2 circ[40];
+            for (int e = 0; e < 40; e++) {
+                float a = e * 6.2831853f / 40.0f;
+                circ[e] = ImVec2(C.x + cosf(a) * R, C.y + sinf(a) * R);
+            }
             // Clip poligon ke lingkaran (approx 40-gon) biar gak bocor sudut
             auto clipCircle = [&](ImVec2* pts, int npts) {
                 ImVec2 poly[16]; int np = npts;
                 for (int i = 0; i < npts; i++) poly[i] = pts[i];
                 for (int e = 0; e < 40 && np > 0; e++) {
-                    float a1 = e * 6.2831853f / 40.0f;
-                    float a2 = (e + 1) * 6.2831853f / 40.0f;
-                    ImVec2 p1(C.x + cosf(a1) * R, C.y + sinf(a1) * R);
-                    ImVec2 p2(C.x + cosf(a2) * R, C.y + sinf(a2) * R);
+                    ImVec2 p1 = circ[e], p2 = circ[(e + 1) % 40];
+                    float ex = p2.x - p1.x, ey = p2.y - p1.y;
+                    float cen = ex * (C.y - p1.y) - ey * (C.x - p1.x);
                     ImVec2 out[16]; int no = 0;
                     for (int i = 0; i < np; i++) {
                         ImVec2 cur = poly[i], prv = poly[(i + np - 1) % np];
-                        float cc = (p2.x - p1.x) * (cur.y - p1.y) - (p2.y - p1.y) * (cur.x - p1.x);
-                        float pc = (p2.x - p1.x) * (prv.y - p1.y) - (p2.y - p1.y) * (prv.x - p1.x);
-                        // sisi dalam = sisi yang memuat center
-                        float cen = (p2.x - p1.x) * (C.y - p1.y) - (p2.y - p1.y) * (C.x - p1.x);
+                        float cc = ex * (cur.y - p1.y) - ey * (cur.x - p1.x);
+                        float pc = ex * (prv.y - p1.y) - ey * (prv.x - p1.x);
                         bool curIn = (cen >= 0) ? (cc >= 0) : (cc <= 0);
                         bool prvIn = (cen >= 0) ? (pc >= 0) : (pc <= 0);
                         if (curIn != prvIn && no < 16) {
@@ -628,12 +646,56 @@ void imgui_menu_frame() {
                 }
                 return std::pair<int, ImVec2*>(np, poly);
             };
+            // Koleksi tri collision di-cache 10Hz / gerak >200 unit:
+            // scan partition + dedupe ribuan surface tiap frame 60fps
+            // itu beban CPU terbesar minimap di course. Gambar tetap
+            // tiap frame pakai posisi/kamera terkini, jadi map tetap
+            // geser+muter halus; tri dinamis refresh 10Hz.
             static MinimapTri tris[8192];
-            int nTri = minimap_get_tris(tris, 8192, mx, mz, WORLD_R);
+            static int nTri = 0;
+            static float cacheX = 1e9f, cacheZ = 1e9f;
+            static double cacheT = -1.0;
+            double nowT = ImGui::GetTime();
+            float cdx = mx - cacheX, cdz = mz - cacheZ;
+            if (nowT - cacheT >= 0.1 || cdx * cdx + cdz * cdz > 200.0f * 200.0f) {
+                nTri = minimap_get_tris(tris, 8192, mx, mz, WORLD_R);
+                cacheX = mx; cacheZ = mz; cacheT = nowT;
+            }
             for (int i = 0; i < nTri; i++) {
                 ImVec2 pts[3] = { toMap(tris[i].x[0], tris[i].z[0]),
                                   toMap(tris[i].x[1], tris[i].z[1]),
                                   toMap(tris[i].x[2], tris[i].z[2]) };
+                // Reject cepat tri di luar lingkaran: dulu tri luar pun
+                // masuk clip 40 sisi. BBox + jarak centroid vs radius
+                // tri membuang mayoritas tri tepi/luar tanpa clip.
+                float minX = pts[0].x, maxX = pts[0].x;
+                float minY = pts[0].y, maxY = pts[0].y;
+                for (int k = 1; k < 3; k++) {
+                    if (pts[k].x < minX) minX = pts[k].x;
+                    if (pts[k].x > maxX) maxX = pts[k].x;
+                    if (pts[k].y < minY) minY = pts[k].y;
+                    if (pts[k].y > maxY) maxY = pts[k].y;
+                }
+                if (maxX < C.x - R || minX > C.x + R
+                    || maxY < C.y - R || minY > C.y + R) continue;
+                float cenX = (pts[0].x + pts[1].x + pts[2].x) / 3.0f - C.x;
+                float cenY = (pts[0].y + pts[1].y + pts[2].y) / 3.0f - C.y;
+                float triR2 = 0.0f;
+                bool inside = true;
+                for (int k = 0; k < 3; k++) {
+                    float ddx = pts[k].x - C.x, ddy = pts[k].y - C.y;
+                    if (ddx * ddx + ddy * ddy > R * R) inside = false;
+                    float vx = pts[k].x - C.x - cenX, vy = pts[k].y - C.y - cenY;
+                    float d2 = vx * vx + vy * vy;
+                    if (d2 > triR2) triR2 = d2;
+                }
+                float cenD2 = cenX * cenX + cenY * cenY;
+                float lim = R + sqrtf(triR2);
+                if (cenD2 > lim * lim) continue;
+                // Tri sub-pixel tidak kelihatan, skip gambarnya.
+                float area2 = (pts[1].x - pts[0].x) * (pts[2].y - pts[0].y)
+                            - (pts[1].y - pts[0].y) * (pts[2].x - pts[0].x);
+                if (area2 < 1.5f && area2 > -1.5f) continue;
                 float h = (tris[i].y - my) / 1600.0f;
                 if (h < -1.0f) h = -1.0f; if (h > 1.0f) h = 1.0f;
                 ImU32 col;
@@ -644,12 +706,6 @@ void imgui_menu_frame() {
                     int g = (int)(120 + h * 70);
                     int b = (int)(95 - h * 35);
                     col = IM_COL32(52, g, b, 225); // floor, makin tinggi makin terang
-                }
-                // gambar langsung kalau semua titik di dalam lingkaran
-                bool inside = true;
-                for (int k = 0; k < 3; k++) {
-                    float ddx = pts[k].x - C.x, ddy = pts[k].y - C.y;
-                    if (ddx * ddx + ddy * ddy > R * R) inside = false;
                 }
                 if (inside) {
                     dl->AddTriangleFilled(pts[0], pts[1], pts[2], col);

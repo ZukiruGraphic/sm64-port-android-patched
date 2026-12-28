@@ -15,6 +15,7 @@
 #include "engine/graph_node.h"
 #include <math.h>
 #include <string.h>
+#include <stdint.h>
 
 struct MinimapTri { float x[3]; float z[3]; float y; int kind; }; // 0 floor,1 wall,2 dynamic floor,3 dynamic wall
 struct MinimapMarker { float x; float z; int kind; }; // 0 enemy,1 npc,2 boss,3 objective,4 door,5 sign,6 item
@@ -66,14 +67,24 @@ int minimap_active(float *marioX, float *marioY, float *marioZ,
     return 1;
 }
 
-static int tri_seen(struct Surface **seen, int n, struct Surface *s) {
-    for (int i = 0; i < n; i++) if (seen[i] == s) return 1;
+// Dedupe surface pakai hash open-addressing: dulu linear scan seen[]
+// per surface = O(n^2), di course ribuan surface itu jutaan compare
+// per rebuild minimap. Sekarang O(1) amortized per surface.
+#define SEEN_HASH_SIZE 16384
+static struct Surface *s_seenHash[SEEN_HASH_SIZE];
+static int tri_seen_insert(struct Surface *s) {
+    unsigned int h = (unsigned int)((uintptr_t)s >> 4) * 2654435761u;
+    for (int i = 0; i < SEEN_HASH_SIZE; i++) {
+        struct Surface **slot = &s_seenHash[(h + i) & (SEEN_HASH_SIZE - 1)];
+        if (*slot == s) return 1;
+        if (*slot == NULL) { *slot = s; return 0; }
+    }
     return 0;
 }
 
 int minimap_get_tris(struct MinimapTri *out, int maxOut, float cx, float cz, float radius) {
-    static struct Surface *seen[8192];
-    int nSeen = 0, n = 0;
+    int n = 0;
+    memset(s_seenHash, 0, sizeof(s_seenHash));
     // sel partition 1024 unit, level -8192..8192
     int cellMinX = (int)((cx - radius + 8192.0f) / 1024.0f);
     int cellMaxX = (int)((cx + radius + 8192.0f) / 1024.0f);
@@ -92,12 +103,11 @@ int minimap_get_tris(struct MinimapTri *out, int maxOut, float cx, float cz, flo
                         struct Surface *s = node->surface;
                         node = node->next;
                         if (s == NULL || n >= maxOut) continue;
-                        if (tri_seen(seen, nSeen, s)) continue;
-                        if (nSeen < 8192) seen[nSeen++] = s;
                         float mx = (s->vertex1[0] + s->vertex2[0] + s->vertex3[0]) / 3.0f;
                         float mz = (s->vertex1[2] + s->vertex2[2] + s->vertex3[2]) / 3.0f;
                         float dx = mx - cx, dz = mz - cz;
                         if (dx * dx + dz * dz > (radius + 1500.0f) * (radius + 1500.0f)) continue;
+                        if (tri_seen_insert(s)) continue;
                         struct MinimapTri *t = &out[n++];
                         t->x[0] = s->vertex1[0]; t->z[0] = s->vertex1[2];
                         t->x[1] = s->vertex2[0]; t->z[1] = s->vertex2[2];

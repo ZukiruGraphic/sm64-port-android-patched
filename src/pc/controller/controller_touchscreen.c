@@ -100,12 +100,21 @@ int g_cutsceneTouchSkippable = 0; // di-refresh mario_execute_cutscene_action
 int g_cutsceneTouchDialog = 0;
 u32 g_cutsceneTouchFrame = 0;
 static u32 s_skipArmUntil = 0;
-static int s_skipButtonPulse = 0;
-// Pulse tombol satu frame dari luar (mis. back sistem nutup pause).
-static int s_pulseFrames = 0;
+// Pulse tombol dengan edge yang DIPAKSA: read pertama tombol dimatikan
+// dulu (walau lagi nyangkut held, mis. jari A diangkat pas dialog
+// kebuka sehingga release-nya kelewat), read berikutnya tombol nyala
+// 3 tick. Tanpa ini buttonPressed tidak pernah muncul kalau A sudah
+// ke-held dari sebelumnya, dan dialog tidak bisa lanjut pakai tap
+// (kejadian di Bob-omb Buddy BOB: A ke-held pas dialog kebuka).
+static int s_pulseButton = 0;
+static int s_pulsePhase = 0; // 1 = read mati, 2..4 = read nyala
 void touchscreen_pulse_button(int button) {
-    s_skipButtonPulse = button;
-    s_pulseFrames = 6; // tahan beberapa read biar logic tick kebagian
+    s_pulseButton = button;
+    s_pulsePhase = 1;
+}
+static void touchscreen_cancel_pulse(void) {
+    s_pulseButton = 0;
+    s_pulsePhase = 0;
 }
 // Tombol aksi yang ditahan jari (A/B/Z dari HUD ImGui).
 static int s_heldButtons = 0;
@@ -180,7 +189,13 @@ void touch_down(struct TouchEvent* event) {
     }
     // Gameplay: catat kandidat tap (buat skip cutscene) + analog gerak kiri.
     { extern int imgui_wants_capture(void);
-      if (!g_editButtonMode && !imgui_wants_capture()) {
+      extern int imgui_menu_open(void);
+      // Pas dialog/cutscene, tap di mana pun (termasuk area icon HUD
+      // yang lagi sembunyi) tetap dicatat buat lanjutin dialog.
+      int dialogTap = g_cutsceneTouchDialog && g_cutsceneTouchSkippable
+          && gGlobalTimer - g_cutsceneTouchFrame <= 10;
+      if (!g_editButtonMode && !imgui_menu_open()
+          && (dialogTap || !imgui_wants_capture())) {
           s_tapFinger = event->touchID;
           s_tapStartX = event->x;
           s_tapStartY = event->y;
@@ -207,8 +222,8 @@ void touch_motion(struct TouchEvent* event) {
         && !gameplay_active()) {
         float _dx = event->x - s_tapStartX;
         float _dy = event->y - s_tapStartY;
-        if (_dx * _dx + _dy * _dy > 0.03f * 0.03f) {
-            s_skipButtonPulse = 0;
+        if (_dx * _dx + _dy * _dy > 0.045f * 0.045f) {
+            touchscreen_cancel_pulse();
             s_skipArmUntil = 0;
         }
     }
@@ -301,18 +316,18 @@ void touch_up(struct TouchEvent* event) {
         float dy = event->y - s_tapStartY;
         s_tapFinger = 0;
         // Tap singkat (bukan drag gerak/kamera) pas cutscene/dialog:
-        if (dx * dx + dy * dy < 0.03f * 0.03f
-            && gGlobalTimer - s_tapStartFrame <= 20
+        if (dx * dx + dy * dy < 0.045f * 0.045f
+            && gGlobalTimer - s_tapStartFrame <= 30
             && g_cutsceneTouchSkippable
             && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
             if (g_cutsceneTouchDialog) {
                 // Dialog memang bukan buat di-skip: tap sekali langsung
                 // A buat lanjutin teks, TANPA toast/arm skip.
-                s_skipButtonPulse = A_BUTTON;
+                touchscreen_pulse_button(A_BUTTON);
                 s_skipArmUntil = 0;
             } else if (gGlobalTimer <= s_skipArmUntil) {
                 // Tap kedua: skip cutscene beneran pake START.
-                s_skipButtonPulse = START_BUTTON;
+                touchscreen_pulse_button(START_BUTTON);
                 s_skipArmUntil = 0;
             } else {
                 extern void imgui_show_toast(const char *text);
@@ -402,11 +417,19 @@ static void touchscreen_read(OSContPad *pad) {
     extern int g_ZoomHold;
     g_ZoomHold = 0; // tombol zoom virtual udah dihapus
     if (g_editButtonMode) { pad->button = 0; pad->stick_x = 0; pad->stick_y = 0; return; }
-    if (s_skipButtonPulse) {
-        pad->button |= s_skipButtonPulse;
-        if (--s_pulseFrames <= 0) s_skipButtonPulse = 0;
-    }
     pad->button |= s_heldButtons;
+    if (s_pulseButton) {
+        if (s_pulsePhase == 1) {
+            // Read mati: paksa lepas biar read nyala berikutnya jadi
+            // buttonPressed edge, bukan held yang sudah lama nempel.
+            pad->button &= ~s_pulseButton;
+            s_heldButtons &= ~s_pulseButton;
+            s_pulsePhase = 2;
+        } else {
+            pad->button |= s_pulseButton;
+            if (++s_pulsePhase > 4) touchscreen_cancel_pulse();
+        }
+    }
     if (s_moveFinger != 0) {
         float dx = s_moveCurX - s_moveOriginX;
         float dy = s_moveCurY - s_moveOriginY;
