@@ -1387,7 +1387,7 @@ void update_mario_geometry_inputs(struct MarioState *m) {
             m->input |= INPUT_OFF_FLOOR;
         }
 
-        if (m->pos[1] < (m->waterLevel - 10)) {
+        if (!Cheats.NoClip && m->pos[1] < (m->waterLevel - 10)) {
             m->input |= INPUT_IN_WATER;
         }
 
@@ -1439,7 +1439,8 @@ void update_mario_inputs(struct MarioState *m) {
     if (Cheats.NoClip) {
         // Bypass void/warp reset: action kematian/cutscene
         // dipaksa balik freefall, health dijaga penuh.
-        if ((m->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE)
+        if ((m->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE
+            || (m->action & ACT_GROUP_MASK) == ACT_GROUP_SUBMERGED)
             set_mario_action(m, ACT_FREEFALL, 0);
         m->health = 0x880;
         if (m->controller->buttonDown & A_BUTTON)
