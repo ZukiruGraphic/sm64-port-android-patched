@@ -954,7 +954,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                         glBindTexture(GL_TEXTURE_2D, s_npcTex[ic]);
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
                         glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
-                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, 128, 128, 0,
+                        glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, NPC_ICON_SIZE, NPC_ICON_SIZE, 0,
                                      GL_RGBA, GL_UNSIGNED_BYTE, img);
                     }
                     dl->AddImageRounded(
