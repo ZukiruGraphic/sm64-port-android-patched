@@ -123,6 +123,28 @@ void touchscreen_set_held(int button, int down) {
     else s_heldButtons &= ~button;
 }
 static int s_tapFinger = 0;
+// Antrean advance dialog level-game: tap pas dialog langsung di-queue
+// di touch_down (bukan nunggu touch_up + pulse A). Jalur lama rapuh:
+// gate drag vertikal ~49px / hold >30 tick / slot tap ketimpa jari
+// lain bikin tap tidak pernah jadi pulse, dan edge pulse yang jatuh
+// di state OPENING/HORIZONTAL terbuang permanen. Queue ini di-consume
+// render_dialog_entries pas state VERTICAL, bypass edge controller.
+static int s_dialogAdvancePending = 0;
+static u32 s_dialogAdvanceFrame = 0;
+void touchscreen_queue_dialog_advance(void) {
+    s_dialogAdvancePending = 1;
+    s_dialogAdvanceFrame = gGlobalTimer;
+}
+int touchscreen_consume_dialog_advance(void) {
+    if (!s_dialogAdvancePending) return 0;
+    s_dialogAdvancePending = 0;
+    // Kedaluwarsa: cukup melewati OPENING 12 + HORIZONTAL 8 tick,
+    // jangan sampai bocor advance dialog berikutnya.
+    return gGlobalTimer - s_dialogAdvanceFrame <= 90;
+}
+void touchscreen_clear_dialog_advance(void) {
+    s_dialogAdvancePending = 0;
+}
 // Cutscene/dialog aktif: flag di-refresh tiap tick mario_execute_cutscene_action.
 extern int gameplay_active(void);
 int imgui_cutscene_active(void) {
@@ -194,6 +216,11 @@ void touch_down(struct TouchEvent* event) {
       // yang lagi sembunyi) tetap dicatat buat lanjutin dialog.
       int dialogTap = g_cutsceneTouchDialog && g_cutsceneTouchSkippable
           && gGlobalTimer - g_cutsceneTouchFrame <= 10;
+      if (!g_editButtonMode && !imgui_menu_open() && dialogTap) {
+          // Tap dialog: queue advance SEKARANG di jari turun. Tidak
+          // peduli drag/durasi/jari lain resting, dialog pasti lanjut.
+          touchscreen_queue_dialog_advance();
+      }
       if (!g_editButtonMode && !imgui_menu_open()
           && (dialogTap || !imgui_wants_capture())) {
           s_tapFinger = event->touchID;
@@ -321,9 +348,8 @@ void touch_up(struct TouchEvent* event) {
             && g_cutsceneTouchSkippable
             && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
             if (g_cutsceneTouchDialog) {
-                // Dialog memang bukan buat di-skip: tap sekali langsung
-                // A buat lanjutin teks, TANPA toast/arm skip.
-                touchscreen_pulse_button(A_BUTTON);
+                // Dialog sudah di-advance lewat queue di touch_down;
+                // pulse A di sini malah bisa dobel-advance halaman.
                 s_skipArmUntil = 0;
             } else if (gGlobalTimer <= s_skipArmUntil) {
                 // Tap kedua: skip cutscene beneran pake START.

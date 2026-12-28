@@ -1042,6 +1042,10 @@ s16 get_dialog_id(void) {
 void create_dialog_box(s16 dialog) {
     if (gDialogID == -1) {
         gDialogID = dialog;
+#ifdef TOUCH_CONTROLS
+        { extern void touchscreen_clear_dialog_advance(void);
+          touchscreen_clear_dialog_advance(); }
+#endif
         gDialogBoxType = DIALOG_TYPE_ROTATE;
     }
 }
@@ -1049,6 +1053,10 @@ void create_dialog_box(s16 dialog) {
 void create_dialog_box_with_var(s16 dialog, s32 dialogVar) {
     if (gDialogID == -1) {
         gDialogID = dialog;
+#ifdef TOUCH_CONTROLS
+        { extern void touchscreen_clear_dialog_advance(void);
+          touchscreen_clear_dialog_advance(); }
+#endif
         gDialogVariable = dialogVar;
         gDialogBoxType = DIALOG_TYPE_ROTATE;
     }
@@ -1057,6 +1065,10 @@ void create_dialog_box_with_var(s16 dialog, s32 dialogVar) {
 void create_dialog_inverted_box(s16 dialog) {
     if (gDialogID == -1) {
         gDialogID = dialog;
+#ifdef TOUCH_CONTROLS
+        { extern void touchscreen_clear_dialog_advance(void);
+          touchscreen_clear_dialog_advance(); }
+#endif
         gDialogBoxType = DIALOG_TYPE_ZOOM;
     }
 }
@@ -1064,6 +1076,10 @@ void create_dialog_inverted_box(s16 dialog) {
 void create_dialog_box_with_response(s16 dialog) {
     if (gDialogID == -1) {
         gDialogID = dialog;
+#ifdef TOUCH_CONTROLS
+        { extern void touchscreen_clear_dialog_advance(void);
+          touchscreen_clear_dialog_advance(); }
+#endif
         gDialogBoxType = DIALOG_TYPE_ROTATE;
         gLastDialogResponse = 1;
     }
@@ -1905,8 +1921,20 @@ void render_dialog_entries(void) {
         case DIALOG_STATE_VERTICAL:
             gDialogBoxOpenTimer = 0.0f;
 
+            // Tap touchscreen di-queue level-game (touch_down), di-consume
+            // di sini bypass edge A controller yang rapuh di course.
+            // Di-consume duluan tanpa syarat biar tidak nyangkut advance
+            // halaman berikutnya kalau A fisik juga kepencet tick ini.
+            {
+#ifdef TOUCH_CONTROLS
+                extern int touchscreen_consume_dialog_advance(void);
+                int tapAdvance = touchscreen_consume_dialog_advance();
+#else
+                int tapAdvance = 0;
+#endif
             if ((gPlayer3Controller->buttonPressed & A_BUTTON)
-                || (gPlayer3Controller->buttonPressed & B_BUTTON)) {
+                || (gPlayer3Controller->buttonPressed & B_BUTTON)
+                || tapAdvance) {
                 if (gLastDialogPageStrPos == -1) {
                     handle_special_dialog_text(gDialogID);
                     gDialogBoxState = DIALOG_STATE_CLOSING;
@@ -1914,6 +1942,7 @@ void render_dialog_entries(void) {
                     gDialogBoxState = DIALOG_STATE_HORIZONTAL;
                     play_sound(SOUND_MENU_MESSAGE_NEXT_PAGE, gDefaultSoundArgs);
                 }
+            }
             }
 #if !defined(VERSION_JP) && !defined(VERSION_SH)
             lowerBound = 1;

@@ -515,7 +515,7 @@ static void import_texture_ci8(int tile) {
 
 #else // EXTERNAL_DATA
 
-static inline void load_texture(const char *fullpath) {
+static inline void load_texture_fmt(const char *fullpath, u8 fmt, u8 siz) {
     int w, h;
     u64 imgsize = 0;
 
@@ -525,6 +525,40 @@ static inline void load_texture(const char *fullpath) {
         u8 *data = stbi_load_from_memory(imgdata, imgsize, &w, &h, NULL, 4);
         free(imgdata);
         if (data) {
+            // Font atlas versi EXTERNAL_DATA: glyph IA4 kecil (dialog/HUD)
+            // dipack ke satu texture 512x512, sama kayak jalur non-external
+            // yang mati sejak build ROM-less. Tanpa ini tiap karakter
+            // dialog = ganti texture = flush = 1 draw call (x2 interpolasi).
+            struct TextureHashmapNode *node = rendering_state.textures[0];
+            static int atlas_next_slot = 0;
+            const int slot_w = 20, slot_h = 12, cols = 512 / 20, rows = 512 / 12;
+            if (node && fmt == G_IM_FMT_IA && siz == G_IM_SIZ_4b
+                && w > 0 && w <= 16 && h > 0 && h <= 8
+                && gfx_rapi->atlas_texture && gfx_rapi->upload_texture_sub
+                && atlas_next_slot < cols * rows) {
+                uint8_t padded[20 * 12 * 4];
+                memset(padded, 0, sizeof(padded));
+                for (int y = 0; y < h; y++) {
+                    memcpy(&padded[((y + 2) * slot_w + 2) * 4],
+                           &data[y * w * 4], w * 4);
+                }
+                int slot = atlas_next_slot++;
+                int sx = (slot % cols) * slot_w, sy = (slot / cols) * slot_h;
+                node->texture_id = gfx_rapi->atlas_texture();
+                node->in_atlas = true;
+                node->atlas_u = (sx + 2) / 512.0f;
+                node->atlas_v = (sy + 2) / 512.0f;
+                node->atlas_su = w / 512.0f;
+                node->atlas_sv = h / 512.0f;
+                gfx_rapi->select_texture(0, node->texture_id);
+                gfx_rapi->upload_texture_sub(padded, sx, sy, slot_w, slot_h);
+                gfx_rapi->set_sampler_parameters(0, false, 0, 0);
+                node->cms = 0;
+                node->cmt = 0;
+                node->linear_filter = false;
+                stbi_image_free(data);
+                return;
+            }
             gfx_rapi->upload_texture(data, w, h);
             stbi_image_free(data); // don't need this anymore
             return;
@@ -596,9 +630,10 @@ static bool preload_texture(void *user, const char *path) {
     actualname = sys_strdup(actualname);
     assert(actualname);
 
-    struct TextureHashmapNode *n;
-    if (!gfx_texture_cache_lookup(0, &n, actualname, fmt, siz))
-        load_texture(path); // new texture, load it
+    // rendering_state.textures[0] harus node ini biar load_texture_fmt
+    // bisa nandain in_atlas di node yang benar pas preload glyph.
+    if (!gfx_texture_cache_lookup(0, &rendering_state.textures[0], actualname, fmt, siz))
+        load_texture_fmt(path, fmt, siz); // new texture, load it
 
     return true;
 }
@@ -606,10 +641,22 @@ static bool preload_texture(void *user, const char *path) {
 #endif // EXTERNAL_DATA
 
 static struct TextureHashmapNode *gfx_texture_cache_peek(const uint8_t *orig_addr, uint32_t fmt, uint32_t siz) {
+#ifdef EXTERNAL_DATA
+    // Node external di-key pakai nama texture (string), bukan pointer:
+    // peek pointer-hash tidak pernah kena, jadi atlas tidak pernah
+    // dipakai dan tiap glyph dialog tetap flush = 1 draw call.
+    size_t hash = (string_hash(orig_addr) >> HASH_SHIFT) & HASH_MASK;
+#else
     size_t hash = ((uintptr_t)orig_addr >> HASH_SHIFT) & HASH_MASK;
+#endif
     struct TextureHashmapNode *node = gfx_texture_cache.hashmap[hash];
     while (node != NULL && node - gfx_texture_cache.pool < gfx_texture_cache.pool_pos) {
+#ifdef EXTERNAL_DATA
+        if (node->texture_addr && !sys_strcasecmp((const char *)node->texture_addr, (const char *)orig_addr)
+            && node->fmt == fmt && node->siz == siz)
+#else
         if (node->texture_addr == orig_addr && node->fmt == fmt && node->siz == siz)
+#endif
             return node;
         node = node->next;
     }
@@ -635,7 +682,7 @@ static void import_texture(int tile) {
     // load it from an external image in our data path
     char texname[SYS_MAX_PATH];
     snprintf(texname, sizeof(texname), FS_TEXTUREDIR "/%s.png", (const char*)rdp.loaded_texture[tile].addr);
-    load_texture(texname);
+    load_texture_fmt(texname, fmt, siz);
 #else
     // Font atlas: glyph IA4 kecil (dialog 16x8, HUD) masuk satu texture 512x512.
     // Tanpa ini tiap karakter dialog = ganti texture = flush = 1 draw call,

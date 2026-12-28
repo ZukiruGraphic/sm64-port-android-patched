@@ -102,7 +102,8 @@ int minimap_get_tris(struct MinimapTri *out, int maxOut, float cx, float cz, flo
                     while (node != NULL) {
                         struct Surface *s = node->surface;
                         node = node->next;
-                        if (s == NULL || n >= maxOut) continue;
+                        if (n >= maxOut) return n; // penuh: scan sisa dibuang percuma
+                        if (s == NULL) continue;
                         float mx = (s->vertex1[0] + s->vertex2[0] + s->vertex3[0]) / 3.0f;
                         float mz = (s->vertex1[2] + s->vertex2[2] + s->vertex3[2]) / 3.0f;
                         float dx = mx - cx, dz = mz - cz;
@@ -164,7 +165,8 @@ int minimap_get_markers(struct MinimapMarker *out, int maxOut) {
                            | INTERACT_SNUFIT_BULLET | INTERACT_KOOPA | INTERACT_FLAME
                            | INTERACT_HIT_FROM_BELOW | INTERACT_SHOCK)) kind = 0;
             else if (list == OBJ_LIST_GENACTOR || list == OBJ_LIST_PUSHABLE) kind = 0;
-            if (kind < 0 || n >= maxOut) continue;
+            if (n >= maxOut) return n;
+            if (kind < 0) continue;
             out[n].x = o->oPosX;
             out[n].z = o->oPosZ;
             out[n].kind = kind;

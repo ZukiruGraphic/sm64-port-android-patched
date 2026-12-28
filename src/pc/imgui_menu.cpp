@@ -621,7 +621,7 @@ void imgui_menu_frame() {
             }
             // Clip poligon ke lingkaran (approx 40-gon) biar gak bocor sudut
             auto clipCircle = [&](ImVec2* pts, int npts) {
-                ImVec2 poly[16]; int np = npts;
+                static ImVec2 poly[16]; int np = npts; // static: return pointer ke poly, jangan dangling stack
                 for (int i = 0; i < npts; i++) poly[i] = pts[i];
                 for (int e = 0; e < 40 && np > 0; e++) {
                     ImVec2 p1 = circ[e], p2 = circ[(e + 1) % 40];
@@ -715,8 +715,16 @@ void imgui_menu_frame() {
                         dl->AddConvexPolyFilled(clipped.second, clipped.first, col);
                 }
             }
+            // Marker di-cache 10Hz sejajar tri: dulu scan semua object
+            // list + ~20 beh_is per objek TIAP frame 60fps, padahal
+            // posisi marker tidak berubah secepat itu (apalagi dialog).
             static MinimapMarker marks[512];
-            int nMark = minimap_get_markers(marks, 512);
+            static int nMark = 0;
+            static double markCacheT = -1.0;
+            if (nowT - markCacheT >= 0.1) {
+                nMark = minimap_get_markers(marks, 512);
+                markCacheT = nowT;
+            }
             for (int i = 0; i < nMark; i++) {
                 ImVec2 p = toMap(marks[i].x, marks[i].z);
                 float ddx = p.x - C.x, ddy = p.y - C.y;
