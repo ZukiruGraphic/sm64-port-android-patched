@@ -678,7 +678,14 @@ else ifeq ($(TARGET_ANDROID),1)
     ARCH_APK := armeabi-v7a
   endif
   CFLAGS  += -fPIC
-  LDFLAGS := -L./android/lib/$(ARCH_APK)/ -lm $(BACKEND_LDFLAGS) -shared
+  # Link GLES against the Android system lib (soname libGLESv2.so), never a
+  # Termux Mesa/libglvnd copy (soname libGLESv2.so.2, absent on Android).
+  ifneq (,$(filter arm64-v8a x86_64,$(ARCH_APK)))
+    ANDROID_SYS_LIBDIR := /system/lib64
+  else
+    ANDROID_SYS_LIBDIR := /system/lib
+  endif
+  LDFLAGS := -L./android/lib/$(ARCH_APK)/ -L$(ANDROID_SYS_LIBDIR) -lm $(BACKEND_LDFLAGS) -shared
 
 else ifeq ($(OSX_BUILD),1)
   LDFLAGS := -lm $(BACKEND_LDFLAGS) -no-pie -lpthread
