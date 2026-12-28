@@ -175,7 +175,11 @@ void imgui_menu_process_event(void *ev) {
         else if (event->type == SDL_FINGERDOWN) {
             // Block 40% kiri buat joystick + bedain jari pake fingerId
             // Kalo jari kamera udah ada, jangan timpa sama jari joystick / jari kedua
-            if (io.WantCaptureMouse || event->tfinger.x < 0.4f || s_camFingerId != 0) {
+            // Pas dialog drag = scroll teks dialog, bukan kamera.
+            extern int g_cutsceneTouchDialog;
+            extern int imgui_cutscene_active(void);
+            if (io.WantCaptureMouse || event->tfinger.x < 0.4f || s_camFingerId != 0
+                || (g_cutsceneTouchDialog && imgui_cutscene_active())) {
                 // Bukan jari kamera, biarin
             } else {
                 s_camFingerId = event->tfinger.fingerId;

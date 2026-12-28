@@ -110,6 +110,18 @@ s8 gDialogBoxType = DIALOG_TYPE_ROTATE;
 s16 gDialogID = -1;
 s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
+// Scrollback dialog: riwayat posisi awal tiap halaman yang sudah
+// dilewati, drag vertikal pas dialog buat baca halaman sebelumnya.
+static s16 sDialogPageHist[64];
+static s32 sDialogPageHistCount = 0;
+static s16 sDialogHistID = -1;
+static s32 sDialogScrollback = 0; // berapa halaman ke belakang
+void dialog_touch_scroll(s32 dir) {
+    sDialogScrollback += dir;
+    if (sDialogScrollback < 0) sDialogScrollback = 0;
+    if (sDialogScrollback > sDialogPageHistCount)
+        sDialogScrollback = sDialogPageHistCount;
+}
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
 #endif
@@ -1767,6 +1779,11 @@ void render_dialog_entries(void) {
 #else
     dialogTable = segmented_to_virtual(seg2_dialog_table);
 #endif
+    if (gDialogID != sDialogHistID) {
+        sDialogHistID = gDialogID;
+        sDialogPageHistCount = 0;
+        sDialogScrollback = 0;
+    }
     dialog = segmented_to_virtual(dialogTable[gDialogID]);
 
     // if the dialog entry is invalid, set the ID to -1.
@@ -1806,7 +1823,11 @@ void render_dialog_entries(void) {
         case DIALOG_STATE_VERTICAL:
             gDialogBoxOpenTimer = 0.0f;
 
-            if ((gPlayer3Controller->buttonPressed & A_BUTTON)
+            if (sDialogScrollback > 0
+                && ((gPlayer3Controller->buttonPressed & A_BUTTON)
+                    || (gPlayer3Controller->buttonPressed & B_BUTTON))) {
+                sDialogScrollback = 0; // tap = balik ke halaman sekarang
+            } else if ((gPlayer3Controller->buttonPressed & A_BUTTON)
                 || (gPlayer3Controller->buttonPressed & B_BUTTON)) {
                 if (gLastDialogPageStrPos == -1) {
                     handle_special_dialog_text(gDialogID);
@@ -1824,6 +1845,9 @@ void render_dialog_entries(void) {
             gDialogScrollOffsetY += dialog->linesPerBox * 2;
 
             if (gDialogScrollOffsetY >= dialog->linesPerBox * DIAG_VAL1) {
+                if (sDialogPageHistCount < 64)
+                    sDialogPageHist[sDialogPageHistCount++] = gDialogTextPos;
+                sDialogScrollback = 0;
                 gDialogTextPos = gLastDialogPageStrPos;
                 gDialogBoxState = DIALOG_STATE_VERTICAL;
                 gDialogScrollOffsetY = 0;
@@ -1873,11 +1897,20 @@ void render_dialog_entries(void) {
                   SCREEN_WIDTH,
                   ensure_nonnegative(240 + ((dialog->linesPerBox * 80) / DIAG_VAL4) - dialog->width));
 #endif
+    {
+        s16 _savedTextPos = gDialogTextPos;
+        s16 _savedLastPage = gLastDialogPageStrPos;
+        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL
+            && sDialogScrollback <= sDialogPageHistCount)
+            gDialogTextPos = sDialogPageHist[sDialogPageHistCount - sDialogScrollback];
 #if defined(VERSION_JP) || defined(VERSION_SH)
-    handle_dialog_text_and_pages(0, dialog);
+        handle_dialog_text_and_pages(0, dialog);
 #else
-    handle_dialog_text_and_pages(0, dialog, lowerBound);
+        handle_dialog_text_and_pages(0, dialog, lowerBound);
 #endif
+        gDialogTextPos = _savedTextPos;
+        gLastDialogPageStrPos = _savedLastPage;
+    }
 
     if (gLastDialogPageStrPos == -1 && gLastDialogResponse == 1) {
         render_dialog_triangle_choice();
