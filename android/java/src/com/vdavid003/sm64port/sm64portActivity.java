@@ -35,7 +35,12 @@ import java.util.zip.ZipInputStream;
  * State machine (evaluated in onCreate via shouldStartSDL, and again on every
  * onResume while gated, e.g. returning from the all-files-access settings):
  *
- *   processed marker + output present + permission OK -> start SDL, no popup
+ * STRICT BOOT (2026-12-28): processed data stays in app-private storage,
+ * but it can never boot the game by itself -- a valid baserom must be
+ * present in /0/SuperMario64/ on EVERY launch (size + SHA-1 checked).
+ *   permission OK + baserom valid + processed         -> start SDL, no popup
+ *   permission OK + baserom missing/invalid           -> pick popup (refuse,
+ *        even though processed private data exists)
  *   processed + permission missing                    -> grant popup only
  *        (deviation from "never show again": user data lives in
  *         /0/SuperMario64, running without access would lose saves/config)
@@ -83,6 +88,25 @@ public class sm64portActivity extends SDLActivity {
     /** Legacy location written by the old targetSdk26 build. */
     private File legacyExternalFiles() { return getExternalFilesDir(null); }
 
+    // Cached per-process baserom validation (size + SHA-1; 8MB is fast).
+    private String baseromSha1Cache;
+    private boolean baseromChecked;
+
+    /** Strict boot check: valid US baserom present in SuperMario64/. */
+    private boolean baseromValid() {
+        if (baseromChecked) return baseromSha1Cache != null;
+        baseromChecked = true;
+        File rom = baseromFile();
+        if (!rom.isFile() || rom.length() != 8L * 1024 * 1024) return false;
+        try (InputStream in = new FileInputStream(rom)) {
+            String sha1 = hashOnly(in);
+            if ("us".equals(KNOWN_SHA1.get(sha1))) baseromSha1Cache = sha1;
+        } catch (Exception e) {
+            Log.w(TAG, "baserom validate", e);
+        }
+        return baseromSha1Cache != null;
+    }
+
     private boolean isProcessed() {
         File out = processedDir();
         return markerFile().isFile() && out.isDirectory()
@@ -128,8 +152,9 @@ public class sm64portActivity extends SDLActivity {
 
     @Override
     protected boolean shouldStartSDL() {
-        // Fast path: everything done -> no popup, run directly.
-        if (isProcessed() && hasStorageAccess()) {
+        // Fast path: permission + valid baserom present (strict, every
+        // launch) + processed -> no popup, run directly.
+        if (hasStorageAccess() && baseromValid() && isProcessed()) {
             migrateLegacyData();
             installCustomAssets();
             prepareNativePaths();
@@ -157,12 +182,13 @@ public class sm64portActivity extends SDLActivity {
         dismissGate();
         if (!hasStorageAccess()) {
             showGrantPopup();
+        } else if (!baseromValid()) {
+            // Strict: processed private data alone cannot boot the game.
+            showPickPopup();
         } else if (isProcessed()) {
             startGame();
-        } else if (baseromFile().isFile()) {
-            showRunGamePopup();
         } else {
-            showPickPopup();
+            showRunGamePopup();
         }
     }
 
@@ -191,8 +217,9 @@ public class sm64portActivity extends SDLActivity {
                 .setMessage("Found baserom.z64 in SuperMario64/.\n\n"
                         + "On first run the game data is processed once and "
                         + "stored inside the app; after that the game starts "
-                        + "directly. Saves, config and shaders stay in "
-                        + "SuperMario64/.")
+                        + "directly -- but the baserom must stay in "
+                        + "SuperMario64/, it is checked on every launch. "
+                        + "Saves, config and shaders stay in SuperMario64/.")
                 .setCancelable(false)
                 .setPositiveButton("Run Game",
                         (d, w) -> processBaserom(baseromFile()))
@@ -204,7 +231,11 @@ public class sm64portActivity extends SDLActivity {
     private void showPickPopup() {
         gateDialog = new AlertDialog.Builder(this)
                 .setTitle("Select your game file")
-                .setMessage("Select your legally obtained Super Mario 64 ROM "
+                .setMessage("A valid baserom must be in SuperMario64/ "
+                        + "for the game to boot (checked on every launch; "
+                        + "processed data inside the app cannot boot it "
+                        + "alone).\n\nSelect your legally obtained Super "
+                        + "Mario 64 ROM "
                         + "(.z64, or a .zip containing it; US version). It is "
                         + "copied to SuperMario64/baserom.z64, "
                         + "verified, and processed once; the processed data is "
@@ -295,6 +326,8 @@ public class sm64portActivity extends SDLActivity {
                 File dst = baseromFile();
                 if (dst.exists()) dst.delete();
                 if (!tmp.renameTo(dst)) throw new IOException("cannot move baserom");
+                baseromChecked = false;
+                baseromSha1Cache = null;
                 runOnUiThread(() -> processBaserom(dst));
             } catch (Exception e) {
                 Log.e(TAG, "copy picked rom", e);
