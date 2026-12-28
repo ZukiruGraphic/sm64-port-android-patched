@@ -1823,6 +1823,9 @@ s32 execute_mario_action(UNUSED struct Object *o) {
                 m->pos[1] += g_noclipVy;
                 m->pos[2] += spd * coss(m->faceAngle[1]);
                 vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
+                // Kamera baca statusForCamera: update biar follow
+                // Mario keluar objek, tidak diam di posisi lama.
+                update_mario_info_for_cam(m);
             }
             return 0;
         }
