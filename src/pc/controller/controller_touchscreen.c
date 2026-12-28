@@ -101,6 +101,8 @@ int g_cutsceneTouchDialog = 0;
 u32 g_cutsceneTouchFrame = 0;
 static u32 s_skipArmUntil = 0;
 static int s_skipButtonPulse = 0;
+// Pulse tombol satu frame dari luar (mis. back sistem nutup pause).
+void touchscreen_pulse_button(int button) { s_skipButtonPulse = button; }
 static int s_tapFinger = 0;
 // Cutscene/dialog aktif: flag di-refresh tiap tick mario_execute_cutscene_action.
 int imgui_cutscene_active(void) {

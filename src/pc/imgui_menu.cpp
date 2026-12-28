@@ -140,6 +140,20 @@ static SDL_FingerID s_menuFingerId = 0; // jari yang lagi megang menu ImGui
 void imgui_menu_process_event(void *ev) {
     SDL_Event *event = (SDL_Event*)ev;
     ImGuiIO &io = ImGui::GetIO();
+    // Navigasi sistem back (Android AC_BACK / Escape): nutup
+    // window paling atas dulu, terakhir pause menu game.
+    if (event->type == SDL_KEYDOWN
+        && (event->key.keysym.sym == SDLK_AC_BACK
+            || event->key.keysym.sym == SDLK_ESCAPE)) {
+        extern bool g_showShaderWindow;
+        if (g_showShaderWindow) { g_showShaderWindow = false; return; }
+        if (g_showDialogLog) { g_showDialogLog = false; return; }
+        if (g_imgui_visible) { g_imgui_visible = false; return; }
+        { extern short gPauseScreenMode;
+          extern void touchscreen_pulse_button(int);
+          if (gPauseScreenMode != 0) touchscreen_pulse_button(0x1000); } // START_BUTTON
+        return;
+    }
     if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
         int w = 0, h = 0;
         SDL_Window *win = SDL_GetWindowFromID(event->tfinger.windowID);
