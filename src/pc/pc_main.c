@@ -70,7 +70,7 @@ static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
         if (!addr) hex[hi++] = '0';
         while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
         while (hi > 0) buf[n++] = hex[--hi];
-        const char *post = " version=4.1.2 ===\n";
+        const char *post = " version=4.1.4 ===\n";
         for (int i = 0; post[i]; i++) buf[n++] = post[i];
         (void)!write(fd, buf, n);
         close(fd);
@@ -98,6 +98,7 @@ static void sm64_install_crash_handler(void) {
  * with draw calls/tris, screen state, shaders, resolution scale, so a
  * frame-drop report carries its own cause. Capped/rotated at 256KB. */
 extern unsigned long g_perfDrawCalls, g_perfTris;
+double g_perfLogicMs=0,g_perfAudioMs=0,g_perfRenderMs=0,g_perfImguiMs=0,g_perfMinimapMs=0,g_perfSleepMs=0,g_perfSwapMs=0;
 extern unsigned int g_resolutionScale;
 extern int g_shaderCount, g_shaderEnabled[32];
 extern char g_shaderNames[32][64];
@@ -121,6 +122,7 @@ static void fd_state(char *out, size_t cap) {
     snprintf(out, cap, "%s level=%d course=%d menuBtn=%d menuLvl=%d menuMode=%d dialog=%d",
              screen, gCurrLevelNum, gCurrCourseNum, btn, lvl, gMenuMode, gDialogID);
 }
+static double fd_worst_parts[7];
 static void fd_log_tick(double tick_ms) {
     static double win_start = 0, worst_ms = 0;
     static int frames = 0, drops = 0, header_done = 0;
@@ -132,6 +134,10 @@ static void fd_log_tick(double tick_ms) {
     if (tick_ms > 36.0) drops++;
     if (tick_ms > worst_ms) {
         worst_ms = tick_ms; worst_draws = g_perfDrawCalls; worst_tris = g_perfTris;
+        fd_worst_parts[0]=g_perfLogicMs; fd_worst_parts[1]=g_perfAudioMs;
+        fd_worst_parts[2]=tick_ms-g_perfLogicMs-g_perfAudioMs-g_perfImguiMs-g_perfSleepMs-g_perfSwapMs; if(fd_worst_parts[2]<0)fd_worst_parts[2]=0; fd_worst_parts[3]=g_perfImguiMs;
+        fd_worst_parts[4]=g_perfMinimapMs; fd_worst_parts[5]=g_perfSleepMs;
+        fd_worst_parts[6]=g_perfSwapMs;
         fd_state(worst_state, sizeof(worst_state));
     }
     if (now - win_start < 1000.0) return;
@@ -144,7 +150,7 @@ static void fd_log_tick(double tick_ms) {
         FILE *f = fopen(path, "a");
         if (f) {
             if (!header_done) {
-                fprintf(f, "=== framedrop session version=4.1.2 (tick=logic+render(s), budget 33.3ms) ===\n");
+                fprintf(f, "=== framedrop session version=4.1.4 (tick=logic+render(s), budget 33.3ms) ===\n");
                 header_done = 1;
             }
             char shaders[256] = ""; int nsh = 0;
@@ -157,6 +163,9 @@ static void fd_log_tick(double tick_ms) {
                     (long long)time(NULL), worst_ms, worst_ms > 0 ? (config60Fps ? 2000.0 : 1000.0) / worst_ms : 0,
                     frames, drops, worst_draws, worst_tris,
                     config60Fps ? 1 : 0, g_resolutionScale, nsh, shaders, worst_state);
+            fprintf(f, "  parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
+                    fd_worst_parts[0],fd_worst_parts[1],fd_worst_parts[2],fd_worst_parts[3],
+                    fd_worst_parts[4],fd_worst_parts[5],fd_worst_parts[6]);
             fclose(f);
         }
     }
@@ -232,6 +241,7 @@ void produce_one_frame(void) {
 #ifdef __ANDROID__
     double fd_t0 = fd_now_ms();
     g_perfDrawCalls = 0; g_perfTris = 0;
+    g_perfLogicMs=g_perfAudioMs=g_perfRenderMs=g_perfImguiMs=g_perfMinimapMs=g_perfSleepMs=g_perfSwapMs=0;
 #endif
     gfx_start_frame();
 
@@ -240,9 +250,16 @@ void produce_one_frame(void) {
     set_sequence_player_volume(SEQ_PLAYER_SFX, (f32)configSfxVolume / 128.0f * master_mod);
     set_sequence_player_volume(SEQ_PLAYER_ENV, (f32)configEnvVolume / 128.0f * master_mod);
 
+#ifdef __ANDROID__
+    { double t=fd_now_ms(); game_loop_one_iteration(); thread6_rumble_loop(NULL); g_perfLogicMs=fd_now_ms()-t; }
+#else
     game_loop_one_iteration();
     thread6_rumble_loop(NULL);
+#endif
 
+#ifdef __ANDROID__
+    double fd_audio_t0 = fd_now_ms();
+#endif
     int samples_left = audio_api->buffered();
     u32 num_audio_samples = samples_left < audio_api->get_desired_buffered() ? SAMPLES_HIGH : SAMPLES_LOW;
     //printf("Audio samples: %d %u\n", samples_left, num_audio_samples);
@@ -257,8 +274,12 @@ void produce_one_frame(void) {
     //printf("Audio samples before submitting: %d\n", audio_api->buffered());
 
     audio_api->play((u8 *)audio_buffer, 2 * num_audio_samples * 4);
-
+#ifdef __ANDROID__
+    g_perfAudioMs = fd_now_ms() - fd_audio_t0;
+    { double t=fd_now_ms(); gfx_end_frame(); g_perfRenderMs += fd_now_ms()-t; }
+#else
     gfx_end_frame();
+#endif
 
     // 60fps = render interpolasi di antara 2 tick 30Hz, BUKAN naikin logic.
     // game_loop + audio di atas tetep sekali per tick (1072 sample/33ms),
@@ -268,7 +289,11 @@ void produce_one_frame(void) {
         gfx_start_frame();
         patch_interpolations();
         send_display_list(gGfxSPTask);
+#ifdef __ANDROID__
+        { double t=fd_now_ms(); gfx_end_frame(); g_perfRenderMs += fd_now_ms()-t; }
+#else
         gfx_end_frame();
+#endif
     }
 #ifdef __ANDROID__
     fd_log_tick(fd_now_ms() - fd_t0);

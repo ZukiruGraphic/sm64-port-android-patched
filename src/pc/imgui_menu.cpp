@@ -697,6 +697,7 @@ void imgui_menu_frame() {
     }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
 
+    extern double g_perfMinimapMs; double mm_t0 = ImGui::GetTime();
     // MINIMAP LINGKARAN kanan atas: base map + obstacle realtime dari atas
     // (geometri collision), marker entitas, auto-rotate ikut arah kamera.
     {
@@ -724,10 +725,13 @@ void imgui_menu_frame() {
             dl->AddCircleFilled(C, R, IM_COL32(10, 18, 28, 205), 48);
             // Optimasi minimap (BOB/course berat): titik 40-gon clip
             // dihitung SEKALI per frame, bukan cos/sin 80x per tri tepi.
-            ImVec2 circ[40];
-            for (int e = 0; e < 40; e++) {
-                float a = e * 6.2831853f / 40.0f;
-                circ[e] = ImVec2(C.x + cosf(a) * R, C.y + sinf(a) * R);
+            static ImVec2 circ[40]; static float circR=-1; static ImVec2 circC(-1,-1);
+            if (circR != R || circC.x != C.x || circC.y != C.y) {
+                for (int e = 0; e < 40; e++) {
+                    float a = e * 6.2831853f / 40.0f;
+                    circ[e] = ImVec2(C.x + cosf(a) * R, C.y + sinf(a) * R);
+                }
+                circR = R; circC = C;
             }
             // Clip poligon ke lingkaran (approx 40-gon) biar gak bocor sudut
             auto clipCircle = [&](ImVec2* pts, int npts) {
@@ -918,6 +922,7 @@ void imgui_menu_frame() {
         }
     }
 
+    g_perfMinimapMs += (ImGui::GetTime() - mm_t0) * 1000.0;
     if (configShowFps) {
         char fpsBuf[32];
         snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f", ImGui::GetIO().Framerate);

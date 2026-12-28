@@ -29,6 +29,7 @@
 #include <stdbool.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <sched.h>
 
 #include "gfx_window_manager_api.h"
 #include "gfx_screen_config.h"
@@ -484,15 +485,38 @@ static inline void sync_framerate_with_timer(void) {
         next_deadline = now + frame_time;
         return;
     }
-    if (now < next_deadline)
-        sys_sleep((uint64_t)((next_deadline - now) / perf_freq * 1000000.0));
+    if (now < next_deadline) {
+        /* v4.1.4: usleep overshoot di Android bisa 5-15ms, itu yang
+         * bikin worst tick 37-52ms padahal tris kecil. Tidur kasar
+         * sampai 1.5ms sebelum deadline, sisanya yield-spin pendek. */
+        double remain_us = (next_deadline - now) / perf_freq * 1000000.0;
+        if (remain_us > 2000.0)
+            sys_sleep((uint64_t)(remain_us - 1500.0));
+        while (SDL_GetPerformanceCounter() < next_deadline)
+            sched_yield();
+    }
     next_deadline += frame_time;
 }
 
+extern double g_perfImguiMs, g_perfSleepMs, g_perfSwapMs;
 static void gfx_sdl_swap_buffers_begin(void) {
-    imgui_menu_frame(); // Gambar ImGui tiap frame, kalo gak ada ini ImGui gak muncul!
+#ifdef __ANDROID__
+    Uint64 t0 = SDL_GetPerformanceCounter();
+    imgui_menu_frame();
+    Uint64 t1 = SDL_GetPerformanceCounter();
+    if (use_timer) sync_framerate_with_timer();
+    Uint64 t2 = SDL_GetPerformanceCounter();
+    SDL_GL_SwapWindow(wnd);
+    Uint64 t3 = SDL_GetPerformanceCounter();
+    double f = perf_freq > 0 ? 1000.0 / perf_freq : 0;
+    g_perfImguiMs += (t1 - t0) * f;
+    g_perfSleepMs += (t2 - t1) * f;
+    g_perfSwapMs  += (t3 - t2) * f;
+#else
+    imgui_menu_frame();
     if (use_timer) sync_framerate_with_timer();
     SDL_GL_SwapWindow(wnd);
+#endif
 }
 
 static void gfx_sdl_swap_buffers_end(void) {
