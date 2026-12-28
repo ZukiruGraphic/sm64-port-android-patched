@@ -521,7 +521,6 @@ static void big_close_hitbox(bool *visible) {
         && mp.y >= wp.y && mp.y <= wp.y + hitH)
         *visible = false;
 }
-static bool g_showFps = false;
 
 
 // Drag scroll + lerp + fling kayak UI native Android, per window.
@@ -914,7 +913,7 @@ void imgui_menu_frame() {
         }
     }
 
-    if (g_showFps) {
+    if (configShowFps) {
         char fpsBuf[32];
         snprintf(fpsBuf, sizeof(fpsBuf), "FPS %.0f", ImGui::GetIO().Framerate);
         ImDrawList* dl = ImGui::GetForegroundDrawList();
@@ -1042,7 +1041,7 @@ void imgui_menu_frame() {
             }
             ImGui::Separator();
             if (ImGui::Checkbox("VSync", &configWindow.vsync)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save!
-            ImGui::Checkbox("Show FPS", &g_showFps);
+            if (ImGui::Checkbox("Show FPS", &configShowFps)) { configfile_save(configfile_name()); } // Auto-save, persist antar restart
             if (ImGui::Checkbox("60 FPS (Interpolasi)", &config60Fps)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save + pacing langsung diganti, gak perlu restart
             ImGui::TextWrapped("Logic + audio tetep 30Hz, yang 60 cuma gambarnya.");
             if (ImGui::Button("Shaders", ImVec2(-1, 0))) { g_showShaderWindow = true; }

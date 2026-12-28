@@ -57,6 +57,7 @@ extern bool         configCameraAnalog;
 #endif
 extern bool         configHUD;
 extern bool         config60Fps; // 60fps interpolation, logic+audio tetep 30Hz
+extern bool         configShowFps; // FPS counter overlay, kesimpen di config
 extern float        configSensH;
 extern float        configAnalogSens;
 extern float        configJoySize;
