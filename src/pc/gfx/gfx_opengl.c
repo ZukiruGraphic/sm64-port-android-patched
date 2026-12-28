@@ -682,6 +682,21 @@ static void gfx_opengl_init(void) {
     if (vmajor < 2 && vminor < 1 && !is_es)
         sys_fatal("OpenGL 2.1+ is required.\nReported version: %s%d.%d", is_es ? "ES" : "", vmajor, vminor);
 
+#ifdef __ANDROID__
+    { /* v4.1.1: record GPU in crash.log for untestable devices */
+        const char *rend = (const char *)glGetString(GL_RENDERER);
+        const char *vend = (const char *)glGetString(GL_VENDOR);
+        const char *vers = (const char *)glGetString(GL_VERSION);
+        printf("GL_RENDERER=%s GL_VENDOR=%s GL_VERSION=%s\n",
+               rend ? rend : "?", vend ? vend : "?", vers ? vers : "?");
+        FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
+        if (cl) {
+            fprintf(cl, "session start version=4.1.1 renderer=%s vendor=%s gl=%s\n",
+                    rend ? rend : "?", vend ? vend : "?", vers ? vers : "?");
+            fclose(cl);
+        }
+    }
+#endif
     glGenBuffers(1, &opengl_vbo);
     
     glBindBuffer(GL_ARRAY_BUFFER, opengl_vbo);

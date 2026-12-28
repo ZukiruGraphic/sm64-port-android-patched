@@ -46,6 +46,51 @@ extern int g_ZoomHold;
 #include "pc/discord/discordrpc.h"
 #endif
 
+
+#ifdef __ANDROID__
+#include <signal.h>
+#include <fcntl.h>
+#include <unistd.h>
+#include <string.h>
+/* v4.1.1: async-signal-safe crash log to SuperMario64/crash.log. */
+static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
+    (void)uctx;
+    int fd = open("/storage/emulated/0/SuperMario64/crash.log",
+                  O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd >= 0) {
+        char buf[256];
+        int n = 0;
+        const char *pre = "\n=== Native crash signal=";
+        while (pre[n]) { buf[n] = pre[n]; n++; }
+        buf[n++] = '0' + (sig / 10) % 10; buf[n++] = '0' + sig % 10;
+        const char *mid = " fault_addr=0x";
+        for (int i = 0; mid[i]; i++) buf[n++] = mid[i];
+        unsigned long addr = (unsigned long)(info ? info->si_addr : 0);
+        char hex[17]; int hi = 0;
+        if (!addr) hex[hi++] = '0';
+        while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
+        while (hi > 0) buf[n++] = hex[--hi];
+        const char *post = " version=4.1.1 ===\n";
+        for (int i = 0; post[i]; i++) buf[n++] = post[i];
+        (void)!write(fd, buf, n);
+        close(fd);
+    }
+    signal(sig, SIG_DFL);
+    raise(sig);
+}
+static void sm64_install_crash_handler(void) {
+    struct sigaction sa;
+    memset(&sa, 0, sizeof(sa));
+    sa.sa_sigaction = sm64_crash_handler;
+    sa.sa_flags = SA_SIGINFO;
+    sigaction(SIGSEGV, &sa, NULL);
+    sigaction(SIGBUS, &sa, NULL);
+    sigaction(SIGILL, &sa, NULL);
+    sigaction(SIGFPE, &sa, NULL);
+    sigaction(SIGABRT, &sa, NULL);
+}
+#endif
+
 OSMesg D_80339BEC;
 OSMesgQueue gSIEventMesgQueue;
 
@@ -368,6 +413,9 @@ void main_func(void) {
 }
 
 int main(int argc, char *argv[]) {
+#ifdef __ANDROID__
+    sm64_install_crash_handler();
+#endif
     parse_cli_opts(argc, argv);
     main_func();
     return 0;

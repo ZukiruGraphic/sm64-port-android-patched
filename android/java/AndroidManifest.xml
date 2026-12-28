@@ -22,8 +22,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zukiru.sm64port"
-    android:versionCode="5"
-    android:versionName="4.1"
+    android:versionCode="6"
+    android:versionName="4.1.1"
     android:installLocation="internalOnly">
 
     <uses-sdk
@@ -32,7 +32,6 @@
 
     <uses-feature android:glEsVersion="0x00020000" android:required="true" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
-    <uses-feature android:name="android.hardware.bluetooth" android:required="false" />
     <uses-feature android:name="android.hardware.gamepad" android:required="false" />
     <uses-feature android:name="android.hardware.usb.host" android:required="false" />
     <uses-feature android:name="android.hardware.type.pc" android:required="false" />
@@ -47,11 +46,6 @@
         android:maxSdkVersion="32" />
 
     <uses-permission android:name="android.permission.VIBRATE" />
-    <uses-permission android:name="android.permission.BLUETOOTH"
-        android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_ADMIN"
-        android:maxSdkVersion="30" />
-    <uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
 
     <!-- Visibility for the all-files settings intent on some OEM builds.
          SAF (ACTION_OPEN_DOCUMENT) needs no queries entry. -->

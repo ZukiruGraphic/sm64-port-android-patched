@@ -699,7 +699,7 @@ else ifeq ($(TARGET_ANDROID),1)
   else
     ANDROID_SYS_LIBDIR := /system/lib
   endif
-  LDFLAGS := -L./android/lib/$(ARCH_APK)/ -L$(ANDROID_SYS_LIBDIR) -lm $(BACKEND_LDFLAGS) -shared
+  LDFLAGS := -L./android/lib/$(ARCH_APK)/ -L$(ANDROID_SYS_LIBDIR) -lm $(BACKEND_LDFLAGS) -shared -Wl,-z,max-page-size=16384 -Wl,-z,common-page-size=16384
 
 else ifeq ($(OSX_BUILD),1)
   LDFLAGS := -lm $(BACKEND_LDFLAGS) -no-pie -lpthread

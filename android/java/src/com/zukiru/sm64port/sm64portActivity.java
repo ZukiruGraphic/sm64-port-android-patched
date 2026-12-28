@@ -158,8 +158,7 @@ public class sm64portActivity extends SDLActivity {
             migrateLegacyData();
             installCustomAssets();
             prepareNativePaths();
-            requestBluetoothConnectIfNeeded();
-            return true;
+                return true;
         }
         return false;
     }
@@ -290,8 +289,7 @@ public class sm64portActivity extends SDLActivity {
     public void onRequestPermissionsResult(int requestCode, String[] perms,
                                            int[] results) {
         super.onRequestPermissionsResult(requestCode, perms, results);
-        // Only the legacy-storage request re-evaluates the gate;
-        // BLUETOOTH_CONNECT (1003) must never reopen it.
+        // Only the legacy-storage request re-evaluates the gate.
         if (requestCode == REQ_LEGACY_PERM && !isSDLCreated()) evaluateGate();
     }
 
@@ -543,25 +541,41 @@ public class sm64portActivity extends SDLActivity {
         }
     }
 
+
+    // v4.1.1: write Java crashes to SuperMario64/crash.log so users on
+    // devices we cannot test (e.g. PowerVR) can send us the log.
+    private void installCrashLogHandler() {
+        final Thread.UncaughtExceptionHandler prev =
+                Thread.getDefaultUncaughtExceptionHandler();
+        Thread.setDefaultUncaughtExceptionHandler((thread, err) -> {
+            try {
+                File dir = publicDir();
+                if (!dir.isDirectory()) dir.mkdirs();
+                File log = new File(dir, "crash.log");
+                try (FileOutputStream out = new FileOutputStream(log, true)) {
+                    String head = "\n=== Java crash " + new java.util.Date()
+                        + " device=" + Build.MANUFACTURER + " " + Build.MODEL
+                        + " android=" + Build.VERSION.RELEASE
+                        + " sdk=" + Build.VERSION.SDK_INT
+                        + " abi=" + java.util.Arrays.toString(Build.SUPPORTED_ABIS)
+                        + " ===\n";
+                    out.write(head.getBytes("UTF-8"));
+                    java.io.PrintWriter pw = new java.io.PrintWriter(out);
+                    err.printStackTrace(pw);
+                    pw.flush();
+                }
+            } catch (Exception ignored) { }
+            if (prev != null) prev.uncaughtException(thread, err);
+        });
+    }
+
     private void startGame() {
+        installCrashLogHandler();
         dismissGate();
         migrateLegacyData();
         installCustomAssets();
         prepareNativePaths();
-        requestBluetoothConnectIfNeeded();
         startSDL(); // patched SDLActivity: createSDL + resumeNativeThread
-    }
-
-    // targetSdk 34: BLUETOOTH is a no-op above API 30; SDL HID gamepads
-    // need BLUETOOTH_CONNECT (API 31+). Request it once, never gate
-    // startup on it -- touch/keyboard/USB pads work without it.
-    private void requestBluetoothConnectIfNeeded() {
-        if (Build.VERSION.SDK_INT >= 31
-                && checkSelfPermission(Manifest.permission.BLUETOOTH_CONNECT)
-                        != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(
-                    new String[]{Manifest.permission.BLUETOOTH_CONNECT}, 1003);
-        }
     }
 
     // ---- progress + hashing helpers ----------------------------------------------

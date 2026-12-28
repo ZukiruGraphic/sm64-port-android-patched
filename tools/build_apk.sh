@@ -105,7 +105,7 @@ cd "$ROOT"
 
 # 5. Align, then sign with the same cert/key as shipped builds so the
 #    APK installs as an update (private processed data is preserved).
-"$ZIPALIGN" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
+"$ZIPALIGN" -f -P 16 4 "$WORK/unsigned.apk" "$WORK/aligned.apk" 2>/dev/null || "$ZIPALIGN" -f -p 4 "$WORK/unsigned.apk" "$WORK/aligned.apk"
 mkdir -p "$(dirname "$OUT")"
 cp "$WORK/aligned.apk" "$OUT"
 "$APKSIGNER" sign --cert certificate.pem --key key.pk8 "$OUT"
