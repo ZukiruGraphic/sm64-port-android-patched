@@ -106,7 +106,7 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
         st.WindowPadding = ImVec2(12, 10);
         st.FramePadding = ImVec2(9, 6);
         st.ItemSpacing = ImVec2(10, 10);
-        st.ScrollbarSize = 14.0f;
+        st.ScrollbarSize = 20.0f;
         ImVec4* c = st.Colors;
         c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.09f, 0.13f, 0.97f);
         c[ImGuiCol_ChildBg] = ImVec4(0.10f, 0.13f, 0.18f, 1.00f);
@@ -236,6 +236,19 @@ void imgui_show_toast(const char *text) {
     sToastTimer = 3.0f;
 }
 bool imgui_menu_is_visible() { return g_imgui_visible; }
+
+// Hitbox tombol close (X title bar) digedein: tombol tak terlihat
+// selebar ~1.9x tinggi title bar di pojok kanan atas window, X aslinya
+// tetap kelihatan di bawahnya. Panggil tepat sesudah Begin().
+static void big_close_hitbox(bool *visible) {
+    ImVec2 wp = ImGui::GetWindowPos();
+    ImVec2 ws = ImGui::GetWindowSize();
+    float hit = ImGui::GetFrameHeight() * 1.9f;
+    ImVec2 saved = ImGui::GetCursorScreenPos();
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - hit, wp.y));
+    if (ImGui::InvisibleButton("##closeHit", ImVec2(hit, hit))) *visible = false;
+    ImGui::SetCursorScreenPos(saved);
+}
 static bool g_showFps = false;
 
 void imgui_menu_frame() {
@@ -463,6 +476,7 @@ void imgui_menu_frame() {
         ImGui::Begin("\xEF\x80\x93  Pengaturan", &g_imgui_visible,
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+        big_close_hitbox(&g_imgui_visible);
         const char *tabs[] = { "\xEF\x84\x88  Graphic", "\xEF\x80\xA8  Audio",
                                "\xEF\x84\x9B  Control", "\xEF\x82\xAD  Hacks",
                                "\xEF\x82\x85  System", "\xEF\x86\x88  Debug" };
@@ -483,11 +497,32 @@ void imgui_menu_frame() {
         ImGui::EndChild();
         ImGui::SameLine();
         ImGui::BeginChild("##content", ImVec2(0, 0), true);
-        // Drag scroll: geser di area kosong menu buat scroll, slider/toggle
-        // tetap menang karena scroll cuma jalan pas gak ada item aktif.
-        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
-            && ImGui::IsMouseDragging(0) && !ImGui::IsAnyItemActive()) {
-            ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+        // Drag scroll isi menu, fungsinya DIPISAH dari drag scrollbar:
+        // - drag mulai di isi menu (bukan item interaktif) = scroll menu
+        // - drag mulai di strip scrollbar kanan = scrollbar bawaan ImGui
+        // Strip scrollbar dikecualikan total dari drag menu biar dua
+        // fungsi ini tidak pernah tabrakan/rebutan.
+        {
+            static bool s_dragScroll = false;
+            static float s_dragStartY = 0.0f, s_dragStartScroll = 0.0f;
+            ImVec2 wp = ImGui::GetWindowPos();
+            ImVec2 ws = ImGui::GetWindowSize();
+            ImVec2 mp = ImGui::GetIO().MousePos;
+            float sbStrip = ImGui::GetStyle().ScrollbarSize * 1.6f;
+            bool inContent = mp.x >= wp.x && mp.x < wp.x + ws.x - sbStrip
+                          && mp.y >= wp.y && mp.y < wp.y + ws.y;
+            if (ImGui::IsMouseClicked(0)) {
+                // Item interaktif (slider/button/checkbox/combo/selectable)
+                // tetap menang: drag yang mulai di atasnya bukan scroll.
+                s_dragScroll = inContent && !ImGui::IsAnyItemHovered()
+                            && !ImGui::IsAnyItemActive();
+                s_dragStartY = mp.y;
+                s_dragStartScroll = ImGui::GetScrollY();
+            }
+            if (!ImGui::IsMouseDown(0)) s_dragScroll = false;
+            if (s_dragScroll && ImGui::IsMouseDown(0)) {
+                ImGui::SetScrollY(s_dragStartScroll - (mp.y - s_dragStartY));
+            }
         }
         if (g_tab == 0) {
             ImGui::TextWrapped("Graphic - sama kayak DISPLAY bawaan game");
@@ -542,6 +577,7 @@ void imgui_menu_frame() {
             if (ImGui::Begin("Shaders", &g_showShaderWindow,
                              ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                              ImGuiWindowFlags_NoCollapse)) {
+                big_close_hitbox(&g_showShaderWindow);
                 ImGui::Text("Shaders folder: files/shaders/");
                 if (ImGui::Button("Reload")) { post_shader_reload(); }
                 ImGui::SameLine();
