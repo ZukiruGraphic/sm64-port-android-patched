@@ -17,7 +17,7 @@
 #include <string.h>
 #include <stdint.h>
 
-struct MinimapTri { float x[3]; float z[3]; float y; int kind; }; // 0 floor,1 wall,2 dynamic floor,3 dynamic wall
+struct MinimapTri { float x[3]; float z[3]; float y; int kind; int surfType; int terrain; }; // kind 0 floor,1 wall,2 dynamic floor,3 dynamic wall; surfType SURFACE_*, terrain TERRAIN_* area
 struct MinimapMarker { float x; float z; int kind; }; // 0 enemy,1 npc,2 boss,3 objective,4 door,5 sign,6 item
 
 // Gameplay murni: bukan menu/title/file select/pause, bukan
@@ -90,6 +90,9 @@ static int tri_seen_insert(struct Surface *s) {
 
 int minimap_get_tris(struct MinimapTri *out, int maxOut, float cx, float cz, float radius) {
     int n = 0;
+    // Terrain area buat warna minimap sinkron texture game (rumput/
+    // batu/salju/pasir/spooky/air/slide), dihitung sekali per rebuild.
+    int terrain = (gCurrentArea != NULL) ? (gCurrentArea->terrainType & 0x0007) : 0;
     memset(s_seenHash, 0, sizeof(s_seenHash));
     // sel partition 1024 unit, level -8192..8192
     int cellMinX = (int)((cx - radius + 8192.0f) / 1024.0f);
@@ -121,6 +124,8 @@ int minimap_get_tris(struct MinimapTri *out, int maxOut, float cx, float cz, flo
                         t->x[2] = s->vertex3[0]; t->z[2] = s->vertex3[2];
                         t->y = (s->vertex1[1] + s->vertex2[1] + s->vertex3[1]) / 3.0f;
                         t->kind = (type == SPATIAL_PARTITION_WALLS ? 1 : 0) + (dyn ? 2 : 0);
+                        t->surfType = s->type;
+                        t->terrain = terrain;
                     }
                 }
             }

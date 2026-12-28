@@ -312,6 +312,19 @@ void render_hud_coins(void) {
 #endif
 
 /**
+ * Geser kiri star count + HUD Lakitu pas count masuk puluhan (>=10):
+ * digit kedua (advance 12, glyph 16) nabrak tepi kiri minimap
+ * (tepi minimap 98.8 unit dari kanan, digit satuan berakhir 104,
+ * puluhan berakhir 92 = overlap). Geser 16 = satu digit + gap lega,
+ * berakhir 108. Satuan tetap padding lama (geser 0). >=100 juga
+ * cukup: glyph X hilang, 3 digit berakhir 110 sesudah geser.
+ * Max bintang SM64 itu 120, bukan 99, tetap aman.
+ */
+static s32 hud_star_shift(void) {
+    return gHudDisplay.stars >= 10 ? 16 : 0;
+}
+
+/**
  * Renders the amount of stars collected.
  * Disables "X" glyph when Mario has 100 stars or more.
  */
@@ -328,12 +341,16 @@ void render_hud_stars(void) {
 
     // Star count di samping kiri minimap lingkaran kanan atas, padding
     // vertikalnya sama persis kayak Mario life count (HUD_TOP_Y).
-    print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), HUD_TOP_Y, "-"); // 'Star' glyph
-    if (showX == 1) {
-        print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) + 16, HUD_TOP_Y, "*"); // 'X' glyph
+    // Count puluhan (>=10) grupnya geser kiri, satuan padding lama.
+    {
+        s32 shift = hud_star_shift();
+        print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) - shift, HUD_TOP_Y, "-"); // 'Star' glyph
+        if (showX == 1) {
+            print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) + 16 - shift, HUD_TOP_Y, "*"); // 'X' glyph
+        }
+        print_text_fmt_int((showX * 14) + GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(134) - shift,
+                           HUD_TOP_Y, "%d", gHudDisplay.stars);
     }
-    print_text_fmt_int((showX * 14) + GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(134),
-                       HUD_TOP_Y, "%d", gHudDisplay.stars);
 }
 
 /**
@@ -415,7 +432,9 @@ void render_hud_camera_status(void) {
     // (gap 8 di bawah star; panah C-up di y - 8 = 31 persis nempel
     // bawah star, tidak nabrak). Pasangan glyph lebar 32 berakhir
     // di RIGHT_EDGE(118), jauh di kiri minimap kanan atas.
-    x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150);
+    // Ikut geser kiri bareng star count pas count >=10 (hud_star_shift),
+    // biar tetap sejajar kiri sama glyph bintang.
+    x = GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) - hud_star_shift();
     y = 224 - HUD_TOP_Y + 24;
 
     if (sCameraHUD.status == CAM_STATUS_NONE) {

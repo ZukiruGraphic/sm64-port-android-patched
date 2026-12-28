@@ -16,6 +16,7 @@
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl3.h"
 #include <SDL.h>
+#include "surface_terrains.h" // SURFACE_*/TERRAIN_* buat warna minimap
 extern "C" {
 #include "pc/configfile.h"
 #include "pc/cheats.h"
@@ -695,7 +696,7 @@ void imgui_menu_frame() {
     // MINIMAP LINGKARAN kanan atas: base map + obstacle realtime dari atas
     // (geometri collision), marker entitas, auto-rotate ikut arah kamera.
     {
-        struct MinimapTri { float x[3]; float z[3]; float y; int kind; };
+        struct MinimapTri { float x[3]; float z[3]; float y; int kind; int surfType; int terrain; };
         struct MinimapMarker { float x; float z; int kind; };
         extern int minimap_active(float*, float*, float*, float*, float*, float*);
         extern int minimap_get_tris(MinimapTri*, int, float, float, float);
@@ -803,15 +804,52 @@ void imgui_menu_frame() {
                 if (area2 < 1.5f && area2 > -1.5f) continue;
                 float h = (tris[i].y - my) / 1600.0f;
                 if (h < -1.0f) h = -1.0f; if (h > 1.0f) h = 1.0f;
-                ImU32 col;
-                if (tris[i].kind == 1) col = IM_COL32(215, 120, 60, 235);       // wall/obstacle
-                else if (tris[i].kind == 3) col = IM_COL32(235, 80, 200, 235);  // dynamic obstacle
-                else if (tris[i].kind == 2) col = IM_COL32(90, 200, 220, 220);  // dynamic floor
-                else {
-                    int g = (int)(120 + h * 70);
-                    int b = (int)(95 - h * 35);
-                    col = IM_COL32(52, g, b, 225); // floor, makin tinggi makin terang
+                // Warna obstacle sinkron texture game: collision tidak
+                // bawa referensi texture, jadi warna diambil dari
+                // terrain area (texture dominan level) + tipe surface
+                // khusus (lava/air/es/pasir hisap/dll). Wall = versi
+                // tanah/batu lebih gelap dari terrain-nya, floor =
+                // warna permukaan level, shading ketinggian tetap.
+                //            terrain:        GRASS        STONE        SNOW         SAND         SPOOKY       WATER        SLIDE
+                static const int kFloorRGB[7][3] = {{ 74,168, 62},{176,168,152},{232,240,248},{232,204,140},{ 96, 88,108},{ 64,140,200},{196,164,120}};
+                static const int kWallRGB [7][3] = {{166,106, 58},{128,118,104},{168,196,224},{196,160, 96},{ 66, 60, 80},{ 48,104,160},{140,112, 80}};
+                int terr = tris[i].terrain & 7; if (terr > 6) terr = 0;
+                bool wall = (tris[i].kind & 1) != 0;
+                bool dyn  = (tris[i].kind & 2) != 0;
+                int r = wall ? kWallRGB[terr][0] : kFloorRGB[terr][0];
+                int g = wall ? kWallRGB[terr][1] : kFloorRGB[terr][1];
+                int b = wall ? kWallRGB[terr][2] : kFloorRGB[terr][2];
+                int a = 228;
+                switch (tris[i].surfType) {
+                    case SURFACE_BURNING:            r = 240; g =  84; b =  32; break; // lava
+                    case SURFACE_WATER:
+                    case SURFACE_FLOWING_WATER:      r =  56; g = 144; b = 224; a = 215; break;
+                    case SURFACE_ICE:                r = 190; g = 230; b = 244; break;
+                    case SURFACE_SHALLOW_QUICKSAND:
+                    case SURFACE_DEEP_QUICKSAND:
+                    case SURFACE_INSTANT_QUICKSAND:
+                    case SURFACE_DEEP_MOVING_QUICKSAND:
+                    case SURFACE_SHALLOW_MOVING_QUICKSAND:
+                    case SURFACE_QUICKSAND:
+                    case SURFACE_MOVING_QUICKSAND:
+                    case SURFACE_INSTANT_MOVING_QUICKSAND:
+                                                     r = 214; g = 178; b = 104; break; // pasir hisap
+                    case SURFACE_DEATH_PLANE:        r =  42; g =  42; b =  52; break;
+                    case SURFACE_VANISH_CAP_WALLS:   r = 150; g = 200; b = 230; a = 170; break;
+                    case SURFACE_SWITCH:             r = 220; g = 180; b =  60; break;
+                    case SURFACE_NOT_SLIPPERY:       // dinding panjat: batu
+                    case SURFACE_HARD_NOT_SLIPPERY:  r = 150; g = 138; b = 122; break;
+                    default: break;
                 }
+                // Dynamic (platform/objek bergerak): warna terrain
+                // diterangin dikit biar kebaca beda dari static,
+                // bukan cyan/magenta lagi.
+                float shade = 0.84f + (h + 1.0f) * 0.16f; // 0.84..1.16
+                if (dyn) shade *= 1.12f;
+                r = (int)(r * shade); if (r > 255) r = 255;
+                g = (int)(g * shade); if (g > 255) g = 255;
+                b = (int)(b * shade); if (b > 255) b = 255;
+                ImU32 col = IM_COL32(r, g, b, a);
                 if (inside) {
                     dl->AddTriangleFilled(pts[0], pts[1], pts[2], col);
                 } else {
