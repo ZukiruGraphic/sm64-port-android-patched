@@ -1766,9 +1766,9 @@ s32 execute_mario_action(UNUSED struct Object *o) {
         if (Cheats.SuperSpeed && gMarioState->controller
             && gMarioState->controller->stickMag > 10
             && gMarioState->forwardVel > 1.0f) {
-            gMarioState->forwardVel *= 1.35f;
-            if (gMarioState->forwardVel > 90.0f)
-                gMarioState->forwardVel = 90.0f;
+            gMarioState->forwardVel *= 1.6f;
+            if (gMarioState->forwardVel > 110.0f)
+                gMarioState->forwardVel = 110.0f;
         }
     }
     /**
@@ -1779,7 +1779,9 @@ s32 execute_mario_action(UNUSED struct Object *o) {
         mario_reset_bodystate(gMarioState);
         update_mario_inputs(gMarioState);
         mario_handle_special_floors(gMarioState);
-        mario_process_interactions(gMarioState);
+        // NoClip: interaksi/hitbox objek dilewati, ground tetap.
+        if (!(Cheats.EnableCheats && Cheats.NoClip))
+            mario_process_interactions(gMarioState);
 
         // If Mario is OOB, stop executing actions.
         if (gMarioState->floor == NULL) {

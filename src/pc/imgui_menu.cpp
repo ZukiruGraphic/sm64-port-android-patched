@@ -178,11 +178,11 @@ void imgui_menu_process_event(void *ev) {
                      && (long long) event->tfinger.fingerId == s_pauseFinger) {
               float dy = event->tfinger.y - s_pauseAnchorY;
               while (dy > 0.035f) { // scroll kontinu ke bawah
-                  if (gDialogLineNum < 2) gDialogLineNum++;
+                  if (gDialogLineNum < 25) gDialogLineNum++;
                   s_pauseAnchorY += 0.035f; dy -= 0.035f;
               }
               while (dy < -0.035f) {
-                  if (gDialogLineNum > 1) gDialogLineNum--;
+                  if (gDialogLineNum > 0) gDialogLineNum--;
                   s_pauseAnchorY -= 0.035f; dy += 0.035f;
               }
           } else if (event->type == SDL_FINGERUP
@@ -226,6 +226,12 @@ void imgui_menu_process_event(void *ev) {
         // Free cam: drag jari di area game = muter kamera, cuma pas
         // menu ImGui TERTUTUP (menu kebuka ditangani di atas).
         extern int g_editButtonMode;
+        { extern short gMenuMode;
+          if (gMenuMode == 1) { // pause menu: kamera mati, drag buat scroll item
+              s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
+              g_camDragYaw = 0; g_camDragPitch = 0;
+              return;
+          } }
         if (g_editButtonMode) { s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1; g_camDragYaw = 0; g_camDragPitch = 0; } // BLOCK: pas edit, drag area kosong jangan jadi jari kamera
         else if (event->type == SDL_FINGERDOWN) {
             // Block 40% kiri buat joystick + bedain jari pake fingerId
@@ -335,10 +341,13 @@ static void big_close_hitbox(bool *visible) {
     // nempel pojok kanan atas window di atas X aslinya.
     float hitW = ImGui::GetFrameHeight() * 3.4f;
     float hitH = ImGui::GetFrameHeight() * 2.4f;
-    ImVec2 saved = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - hitW, wp.y));
-    if (ImGui::InvisibleButton("##closeHit", ImVec2(hitW, hitH))) *visible = false;
-    ImGui::SetCursorScreenPos(saved);
+    // Deteksi klik rect langsung: InvisibleButton ketutup child
+    // content yang digambar sesudahnya, jadi susah kena.
+    ImVec2 mp = ImGui::GetIO().MousePos;
+    if (ImGui::IsMouseClicked(0)
+        && mp.x >= wp.x + ws.x - hitW && mp.x <= wp.x + ws.x
+        && mp.y >= wp.y && mp.y <= wp.y + hitH)
+        *visible = false;
 }
 static bool g_showFps = false;
 
