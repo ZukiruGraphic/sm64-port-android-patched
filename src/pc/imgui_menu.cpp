@@ -289,7 +289,8 @@ static bool g_showFps = false;
 //   tembus ke window ini, lerp diam dan target disync.
 struct DragScrollState {
     bool dragging = false;
-    float startY = 0.0f, startScroll = 0.0f;
+    bool pending = false; // jari nekan, belum lewat touch slop
+    float startX = 0.0f, startY = 0.0f, startScroll = 0.0f;
     float target = -1.0f; // -1 = belum sync
     float vel = 0.0f;     // px/detik
 };
@@ -307,17 +308,39 @@ static void drag_scroll_lerp(DragScrollState &st, bool blocked) {
                   && mp.y >= wp.y && mp.y < wp.y + ws.y;
     if (blocked) {
         st.dragging = false;
+        st.pending = false;
         st.vel = 0.0f;
         st.target = ImGui::GetScrollY();
         return;
     }
     if (ImGui::IsMouseClicked(0)) {
-        st.dragging = inContent && !ImGui::IsAnyItemHovered()
-                   && !ImGui::IsAnyItemActive();
+        // Kandidat scroll dicatat di mana pun di isi window, termasuk
+        // di atas item: klik biasa tetap kepicu kalau jari diangkat
+        // sebelum lewat touch slop.
+        st.pending = inContent;
+        st.dragging = false;
+        st.startX = mp.x;
         st.startY = mp.y;
         st.startScroll = st.target;
         st.vel = 0.0f;
     }
+    if (st.pending && ImGui::IsMouseDown(0) && !st.dragging) {
+        // Touch slop kayak Android native: geser vertikal melewati
+        // slop = item batal (ClearActiveID, klik tidak kepicu pas
+        // release), scroll yang ambil alih. Geser horizontal tetap
+        // punya slider.
+        float dx = mp.x - st.startX;
+        float dy = mp.y - st.startY;
+        float slop = 10.0f * ImGui::GetIO().FontGlobalScale;
+        if (fabsf(dy) > slop && fabsf(dy) > fabsf(dx) * 1.2f) {
+            st.dragging = true;
+            st.pending = false;
+            st.startY = mp.y; // mulai dari sini, tidak loncat
+            st.startScroll = st.target;
+            ImGui::ClearActiveID();
+        }
+    }
+    if (!ImGui::IsMouseDown(0)) st.pending = false;
     if (ImGui::IsMouseDown(0) && !st.dragging) {
         // Scrollbar / item interaktif lagi dipegang: lerp diam total,
         // target ngikut posisi asli. Ini yang mencegah scrollbar
