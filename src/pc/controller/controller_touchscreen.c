@@ -90,6 +90,9 @@ float g_titleHeadTouchY = 0.0f;
 // Gerak: 40% layar kiri, analog auto-center di titik jari pertama, TANPA
 // tampilan analog. Kamera: drag area kanan (di imgui_menu.cpp, tetap).
 static int s_moveFinger = 0;
+int g_joyActive = 0;
+float g_joyOriginNX = 0.0f, g_joyOriginNY = 0.0f;
+float g_joyCurNX = 0.0f, g_joyCurNY = 0.0f;
 static float s_moveOriginX = 0.0f, s_moveOriginY = 0.0f;
 static float s_moveCurX = 0.0f, s_moveCurY = 0.0f;
 // Tap pas cutscene = skip: tap pertama toast + arm, tap kedua skip beneran.
@@ -170,6 +173,9 @@ void touch_down(struct TouchEvent* event) {
               s_moveOriginY = CORRECT_TOUCH_Y(event->y);
               s_moveCurX = s_moveOriginX;
               s_moveCurY = s_moveOriginY;
+              g_joyActive = 1;
+              g_joyOriginNX = event->x; g_joyOriginNY = event->y;
+              g_joyCurNX = event->x; g_joyCurNY = event->y;
           }
       } }
 }
@@ -201,6 +207,11 @@ void touch_motion(struct TouchEvent* event) {
             s_moveOriginX = s_moveCurX - dx / len * 140.0f;
             s_moveOriginY = s_moveCurY - dy / len * 140.0f;
         }
+        // Buat tampilan joystick: posisi ternormalisasi layar
+        g_joyCurNX = event->x; g_joyCurNY = event->y;
+        { float ow = (float)(RIGHT_EDGE - LEFT_EDGE);
+          g_joyOriginNX = (s_moveOriginX - LEFT_EDGE) / ow;
+          g_joyOriginNY = s_moveOriginY / SCREEN_HEIGHT_API; }
     }
 }
 
@@ -254,7 +265,7 @@ void touch_up(struct TouchEvent* event) {
         s_menuTouchKind = 0;
         return;
     }
-    if (event->touchID == s_moveFinger) s_moveFinger = 0;
+    if (event->touchID == s_moveFinger) { s_moveFinger = 0; g_joyActive = 0; }
     if (event->touchID == s_tapFinger) {
         float dx = event->x - s_tapStartX;
         float dy = event->y - s_tapStartY;

@@ -2,6 +2,9 @@
 #include <utility>
 #include <math.h>
 #include "ic_delete_rgba.h"
+#include "kFontInter.h"
+#include "kFontJetBrainsNerdIcons.h"
+#include "joystick_tex_rgba.h"
 #include <GLES2/gl2.h>
 #include "imgui.h"
 #include "imgui_impl_sdl2.h"
@@ -63,9 +66,68 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
     if (scale < 2.0f) scale = 2.0f;
     if (scale > 3.0f) scale = 3.0f;
     io.FontGlobalScale = scale;
+    // Font utama Inter (glyph Latin Extended + simbol/panah lengkap),
+    // icon Nerd Font dari JetBrains khusus glyph icon PUA-nya aja (merge).
+    {
+        static const ImWchar glyphRanges[] = {
+            0x0020, 0x024F, 0x2000, 0x2BFF, 0xFE00, 0xFE0F, 0,
+        };
+        ImFontConfig cfg;
+        cfg.FontDataOwnedByAtlas = false;
+        io.Fonts->AddFontFromMemoryTTF((void*)kFontInter, (int)sizeof(kFontInter),
+                                       18.0f, &cfg, glyphRanges);
+        static const ImWchar nerdRanges[] = {
+            0xE000, 0xE0FF, 0xE200, 0xE2A9, 0xE700, 0xE7C5,
+            0xEA60, 0xEBEB, 0xF000, 0xF2E0, 0xF300, 0xF375,
+            0xF400, 0xF4A9, 0,
+        };
+        ImFontConfig iconCfg;
+        iconCfg.FontDataOwnedByAtlas = false;
+        iconCfg.MergeMode = true;
+        iconCfg.PixelSnapH = true;
+        iconCfg.GlyphMinAdvanceX = 18.0f;
+        io.Fonts->AddFontFromMemoryTTF((void*)kFontJetBrainsNerdIcons,
+                                       (int)sizeof(kFontJetBrainsNerdIcons),
+                                       18.0f, &iconCfg, nerdRanges);
+        io.Fonts->Build();
+    }
+    ImGui::StyleColorsDark();
+    // Tampilan pengaturan game: panel gelap rounded, aksen biru, baris lega.
+    {
+        ImGuiStyle& st = ImGui::GetStyle();
+        st.WindowRounding = 18.0f;
+        st.ChildRounding = 14.0f;
+        st.FrameRounding = 10.0f;
+        st.GrabRounding = 10.0f;
+        st.ScrollbarRounding = 10.0f;
+        st.WindowBorderSize = 1.0f;
+        st.FrameBorderSize = 0.0f;
+        st.WindowPadding = ImVec2(18, 16);
+        st.FramePadding = ImVec2(12, 9);
+        st.ItemSpacing = ImVec2(12, 12);
+        st.ScrollbarSize = 14.0f;
+        ImVec4* c = st.Colors;
+        c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.09f, 0.13f, 0.97f);
+        c[ImGuiCol_ChildBg] = ImVec4(0.10f, 0.13f, 0.18f, 1.00f);
+        c[ImGuiCol_Border] = ImVec4(0.25f, 0.35f, 0.50f, 0.60f);
+        c[ImGuiCol_FrameBg] = ImVec4(0.16f, 0.20f, 0.28f, 1.00f);
+        c[ImGuiCol_FrameBgHovered] = ImVec4(0.20f, 0.27f, 0.38f, 1.00f);
+        c[ImGuiCol_FrameBgActive] = ImVec4(0.24f, 0.34f, 0.48f, 1.00f);
+        c[ImGuiCol_TitleBg] = ImVec4(0.10f, 0.14f, 0.22f, 1.00f);
+        c[ImGuiCol_TitleBgActive] = ImVec4(0.13f, 0.20f, 0.32f, 1.00f);
+        c[ImGuiCol_Button] = ImVec4(0.16f, 0.32f, 0.55f, 1.00f);
+        c[ImGuiCol_ButtonHovered] = ImVec4(0.22f, 0.42f, 0.68f, 1.00f);
+        c[ImGuiCol_ButtonActive] = ImVec4(0.28f, 0.52f, 0.80f, 1.00f);
+        c[ImGuiCol_Header] = ImVec4(0.16f, 0.32f, 0.55f, 0.85f);
+        c[ImGuiCol_HeaderHovered] = ImVec4(0.22f, 0.42f, 0.68f, 0.95f);
+        c[ImGuiCol_HeaderActive] = ImVec4(0.28f, 0.52f, 0.80f, 1.00f);
+        c[ImGuiCol_CheckMark] = ImVec4(0.45f, 0.85f, 1.00f, 1.00f);
+        c[ImGuiCol_SliderGrab] = ImVec4(0.35f, 0.65f, 1.00f, 1.00f);
+        c[ImGuiCol_SliderGrabActive] = ImVec4(0.55f, 0.80f, 1.00f, 1.00f);
+        c[ImGuiCol_Separator] = ImVec4(0.25f, 0.35f, 0.50f, 0.50f);
+    }
     ImGui::GetStyle().ScaleAllSizes(scale);
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
-    ImGui::StyleColorsDark();
     ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
     ImGui_ImplOpenGL3_Init("#version 100");
 }
@@ -127,7 +189,8 @@ bool imgui_wants_capture() {
     if (!g_imgui_visible) {
         float W = io.DisplaySize.x;
         ImVec2 p = io.MousePos;
-        if (p.x >= W - 180 && p.x <= W - 20 && p.y >= 20 && p.y <= 80) return true;
+        float dx = p.x - (W - 64), dy = p.y - 56;
+        if (dx * dx + dy * dy <= 44 * 44) return true; // icon gear
         return false;
     }
     return io.WantCaptureMouse || io.WantCaptureKeyboard;
@@ -310,17 +373,78 @@ void imgui_menu_frame() {
         dl->AddRectFilled(ImVec2(72, 28), ImVec2(214, 74), IM_COL32(0, 0, 0, 160), 8.0f);
         dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(88, 36), IM_COL32(80, 255, 120, 255), fpsBuf);
     }
+
+    // Tampilan joystick auto-center: texture HUD custom (assets/hud),
+    // bukan icon/texture native game. Posisi/ukuran/opasitas dari Control.
+    {
+        extern int g_joyActive;
+        extern float g_joyOriginNX, g_joyOriginNY, g_joyCurNX, g_joyCurNY;
+        extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
+        if (g_joyActive) {
+            static unsigned int s_joyBaseTex = 0, s_joyKnobTex = 0;
+            if (!s_joyBaseTex) {
+                glGenTextures(1, &s_joyBaseTex); glBindTexture(GL_TEXTURE_2D, s_joyBaseTex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kJoyBaseW, kJoyBaseH, 0, GL_RGBA, GL_UNSIGNED_BYTE, kJoyBaseRGBA);
+                glGenTextures(1, &s_joyKnobTex); glBindTexture(GL_TEXTURE_2D, s_joyKnobTex);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_LINEAR);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_S, GL_CLAMP_TO_EDGE);
+                glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_WRAP_T, GL_CLAMP_TO_EDGE);
+                glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, kJoyKnobW, kJoyKnobH, 0, GL_RGBA, GL_UNSIGNED_BYTE, kJoyKnobRGBA);
+            }
+            ImVec2 disp = ImGui::GetIO().DisplaySize;
+            float baseR = 120.0f * configJoySize;
+            float knobR = 52.0f * configJoySize;
+            ImVec2 center(g_joyOriginNX * disp.x + configJoyOffsetX,
+                          g_joyOriginNY * disp.y + configJoyOffsetY);
+            ImVec2 cur(g_joyCurNX * disp.x + configJoyOffsetX,
+                       g_joyCurNY * disp.y + configJoyOffsetY);
+            float dx = cur.x - center.x, dy = cur.y - center.y;
+            float len = sqrtf(dx * dx + dy * dy);
+            float maxOff = baseR - knobR * 0.4f;
+            if (len > maxOff && len > 0.0f) { dx *= maxOff / len; dy *= maxOff / len; }
+            ImVec2 knob(center.x + dx, center.y + dy);
+            int alpha = (int)(configJoyOpacity * 255.0f);
+            if (alpha < 0) alpha = 0; if (alpha > 255) alpha = 255;
+            ImDrawList* dl = ImGui::GetBackgroundDrawList();
+            dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)s_joyBaseTex),
+                         ImVec2(center.x - baseR, center.y - baseR),
+                         ImVec2(center.x + baseR, center.y + baseR),
+                         ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, alpha));
+            dl->AddImage(ImTextureRef((ImTextureID)(intptr_t)s_joyKnobTex),
+                         ImVec2(knob.x - knobR, knob.y - knobR),
+                         ImVec2(knob.x + knobR, knob.y + knobR),
+                         ImVec2(0, 0), ImVec2(1, 1), IM_COL32(255, 255, 255, alpha));
+        }
+    }
     if (g_imgui_visible) {
-        ImGui::SetNextWindowSize(ImVec2(900, 550), ImGuiCond_FirstUseEver);
-        ImGui::Begin("SM64 Menu", &g_imgui_visible);
-        ImGui::BeginChild("##sidebar", ImVec2(220, 0), true);
-        const char *tabs[] = { "Graphic", "Audio", "Control", "Hacks", "System", "Debug" };
+        ImVec2 disp = ImGui::GetIO().DisplaySize;
+        ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+        ImGui::SetNextWindowSize(ImVec2(disp.x * 0.86f, disp.y * 0.88f), ImGuiCond_Always);
+        // Window gak bisa dipindah/resize: drag di menu = scroll isinya.
+        ImGui::Begin("\xEF\x80\x93  Pengaturan", &g_imgui_visible,
+                     ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
+        ImGui::BeginChild("##sidebar", ImVec2(250, 0), true);
+        const char *tabs[] = { "\xEF\x84\x88  Graphic", "\xEF\x80\xA8  Audio",
+                               "\xEF\x84\x9B  Control", "\xEF\x82\xAD  Hacks",
+                               "\xEF\x82\x85  System", "\xEF\x86\x88  Debug" };
         for (int i = 0; i < 6; i++) {
             if (ImGui::Selectable(tabs[i], g_tab == i)) g_tab = i;
         }
         ImGui::EndChild();
         ImGui::SameLine();
-        ImGui::BeginChild("##content", ImVec2(0, 0), false);
+        ImGui::BeginChild("##content", ImVec2(0, 0), true);
+        // Drag scroll: geser di area kosong menu buat scroll, slider/toggle
+        // tetap menang karena scroll cuma jalan pas gak ada item aktif.
+        if (ImGui::IsWindowHovered(ImGuiHoveredFlags_ChildWindows)
+            && ImGui::IsMouseDragging(0) && !ImGui::IsAnyItemActive()) {
+            ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
+        }
         if (g_tab == 0) {
             ImGui::Text("Graphic - sama kayak DISPLAY bawaan game");
             ImGui::Separator();
@@ -437,6 +561,18 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderInt("##env", &tmpEnv, 0, 128)) { configEnvVolume = (unsigned int)tmpEnv; configfile_save(configfile_name()); }
         } else if (g_tab == 2) {
+            ImGui::Text("Joystick");
+            ImGui::Separator();
+            { extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
+              ImGui::Text("Ukuran Joystick"); ImGui::SetNextItemWidth(-1);
+              if (ImGui::SliderFloat("##joySize", &configJoySize, 0.5f, 2.0f, "%.2f")) configfile_save(configfile_name());
+              ImGui::Text("Opasitas Joystick"); ImGui::SetNextItemWidth(-1);
+              if (ImGui::SliderFloat("##joyOpacity", &configJoyOpacity, 0.1f, 1.0f, "%.2f")) configfile_save(configfile_name());
+              ImGui::Text("Posisi Joystick X (offset)"); ImGui::SetNextItemWidth(-1);
+              if (ImGui::SliderFloat("##joyOffX", &configJoyOffsetX, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name());
+              ImGui::Text("Posisi Joystick Y (offset)"); ImGui::SetNextItemWidth(-1);
+              if (ImGui::SliderFloat("##joyOffY", &configJoyOffsetY, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name()); }
+            ImGui::Separator();
             ImGui::Text("Control - Camera Sensitivity");
             ImGui::Separator();
             ImGui::Text("Horizontal Sensitivity");
@@ -526,21 +662,26 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::ShowDemoWindow(&g_imgui_show_demo);
         }
     } else {
+        // Toggle menu: icon gear Nerd Font, lingkaran di kanan atas.
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         ImGuiIO &io = ImGui::GetIO();
         float W = io.DisplaySize.x;
-        const char *label = "SHOW";
-        ImVec2 size = ImVec2(160, 60);
-        ImVec2 pos = ImVec2(W - 180, 20);
+        ImVec2 center(W - 64, 56);
+        float R = 38.0f;
         ImVec2 mp = io.MousePos;
-        bool hover = (mp.x >= pos.x && mp.x <= pos.x + size.x && mp.y >= pos.y && mp.y <= pos.y + size.y);
-        bool clicked = hover && ImGui::IsMouseClicked(0);
-        ImU32 col = hover ? IM_COL32(80, 140, 220, 255) : IM_COL32(50, 110, 190, 255);
-        dl->AddRectFilled(pos, ImVec2(pos.x + size.x, pos.y + size.y), col, 8.0f);
-        ImVec2 ts = ImGui::CalcTextSize(label);
-        ImVec2 tp = ImVec2(pos.x + (size.x - ts.x) * 0.5f, pos.y + (size.y - ts.y) * 0.5f);
-        dl->AddText(tp, IM_COL32(255, 255, 255, 255), label);
-        if (clicked) g_imgui_visible = true;
+        float dx = mp.x - center.x, dy = mp.y - center.y;
+        bool hover = (dx * dx + dy * dy <= (R + 6) * (R + 6));
+        dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
+                                              : IM_COL32(18, 28, 44, 215), 48);
+        dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+        const char *gear = "\xEF\x80\x93"; // nf-fa-gear
+        ImVec2 ts = ImGui::CalcTextSize(gear);
+        float gearScale = 1.6f;
+        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * gearScale,
+                    ImVec2(center.x - ts.x * gearScale * 0.5f,
+                           center.y - ts.y * gearScale * 0.5f),
+                    IM_COL32(255, 255, 255, 255), gear);
+        if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
     }
     // Overlay ZU / ZD DISABLE - FORCE CLOSE PAS OPEN, DisplaySize masih 0 pas baru open + NoMove + Always bikin ImGui crash
     // Balikin ke yang udah aman: virtual P / M + ImGui menu Z+ / Z- di Tab Debug, overlay dimatiin dulu!

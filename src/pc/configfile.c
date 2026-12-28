@@ -101,6 +101,10 @@ extern int g_showCenter;
 float configTouchScale = 1.0f;
 float configTouchAlpha = 1.0f;
 float        configAnalogSens    = 1.0f;
+float        configJoySize       = 1.0f;  // ukuran tampilan joystick
+float        configJoyOpacity    = 0.85f; // opasitas joystick
+float        configJoyOffsetX    = 0.0f;  // offset posisi tampilan joystick
+float        configJoyOffsetY    = 0.0f;
 int          configInvertY       = 0;
 float        configZoom          = 800.0f; // Zoom Lakitu, default 800 // Horizontal Sensitivity, default 1.0 = 18000
 float        configSensV         = 1.0f; // Vertical Sensitivity, default 1.0 = 9000
@@ -118,6 +122,10 @@ static const struct ConfigOption options[] = {
     {.name = "texture_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configFiltering},
     {.name = "scaling_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configScalingFiltering},
     {.name = "analog_sens", .type = CONFIG_TYPE_FLOAT, .floatValue = &configAnalogSens},
+    {.name = "joy_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoySize},
+    {.name = "joy_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOpacity},
+    {.name = "joy_offset_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOffsetX},
+    {.name = "joy_offset_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOffsetY},
     {.name = "invert_y", .type = CONFIG_TYPE_BOOL, .boolValue = &configInvertY},
     {.name = "sens_h",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensH},
     {.name = "sens_v",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensV},

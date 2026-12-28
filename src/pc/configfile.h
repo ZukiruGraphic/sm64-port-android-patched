@@ -59,6 +59,10 @@ extern bool         configHUD;
 extern bool         config60Fps; // 60fps interpolation, logic+audio tetep 30Hz
 extern float        configSensH;
 extern float        configAnalogSens;
+extern float        configJoySize;
+extern float        configJoyOpacity;
+extern float        configJoyOffsetX;
+extern float        configJoyOffsetY;
 extern int          configInvertY;
 extern float        configSensV;
 extern float        configZoom;
