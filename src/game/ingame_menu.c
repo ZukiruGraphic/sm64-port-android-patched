@@ -110,15 +110,23 @@ s8 gDialogBoxType = DIALOG_TYPE_ROTATE;
 s16 gDialogID = -1;
 s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
-// Scrollback dialog: drag vertikal pas dialog buat baca halaman
-// sebelumnya. Posisi awal halaman dihitung langsung dari teks
-// dialog (scan newline), tidak ngandelin riwayat tercatat.
+// Scrollback dialog cara snapshot: tiap teks dialog yang tampil
+// disimpan (dialogID + posisi teksnya), TIDAK dihapus pas lanjut
+// ke dialog/halaman berikutnya. Simpanan baru dihapus pas event
+// dialog ditutup. Drag vertikal = baca simpanan sebelumnya.
+static s16 sDialogSnapID[64];
+static s16 sDialogSnapPos[64];
+static s32 sDialogSnapCount = 0;
 static s32 sDialogScrollback = 0; // berapa halaman ke belakang
 s32 dialog_touch_scroll(s32 dir) {
     sDialogScrollback += dir;
     if (sDialogScrollback < 0) sDialogScrollback = 0;
-    if (sDialogScrollback > 64) sDialogScrollback = 64;
+    if (sDialogScrollback > 63) sDialogScrollback = 63;
     return sDialogScrollback;
+}
+static void dialog_snapshot_clear(void) {
+    sDialogSnapCount = 0;
+    sDialogScrollback = 0;
 }
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
@@ -990,6 +998,7 @@ void reset_dialog_render_state(void) {
     gDialogBoxScale = 19.0f;
     gDialogBoxOpenTimer = 90.0f;
     gDialogBoxState = DIALOG_STATE_OPENING;
+    dialog_snapshot_clear(); // event dialog ditutup: simpanan dihapus
     gDialogID = -1;
     gDialogTextPos = 0;
     gLastDialogResponse = 0;
@@ -1865,7 +1874,7 @@ void render_dialog_entries(void) {
             if (gDialogBoxOpenTimer == DEFAULT_DIALOG_BOX_ANGLE) {
                 gDialogBoxState = DIALOG_STATE_OPENING;
                 gDialogID = -1;
-                sDialogScrollback = 0;
+                dialog_snapshot_clear(); // event dialog ditutup
                 gDialogTextPos = 0;
                 gLastDialogResponse = 0;
                 gLastDialogPageStrPos = 0;
@@ -1892,34 +1901,34 @@ void render_dialog_entries(void) {
     {
         s16 _savedTextPos = gDialogTextPos;
         s16 _savedLastPage = gLastDialogPageStrPos;
-        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL) {
-            // Scan teks dialog: halaman baru mulai sesudah newline
-            // ke-linesPerBox. Cari halaman sekarang, mundur sekian.
-            u8 *_str = segmented_to_virtual(dialog->str);
-            s16 _starts[65];
-            s32 _nStarts = 0;
-            s32 _line = 1;
-            _starts[_nStarts++] = 0;
-            for (s32 _i = 0; _str[_i] != DIALOG_CHAR_TERMINATOR && _nStarts < 65; _i++) {
-                if (_str[_i] == DIALOG_CHAR_NEWLINE) {
-                    _line++;
-                    if (_line == dialog->linesPerBox + 1) {
-                        _starts[_nStarts++] = _i + 1;
-                        _line = 1;
-                    }
+        struct DialogEntry *_renderDialog = dialog;
+        // Simpan teks yang lagi tampil (sekali per halaman/dialog).
+        if (gDialogBoxState == DIALOG_STATE_VERTICAL) {
+            if (sDialogSnapCount == 0
+                || sDialogSnapID[sDialogSnapCount - 1] != gDialogID
+                || sDialogSnapPos[sDialogSnapCount - 1] != gDialogTextPos) {
+                if (sDialogSnapCount < 64) {
+                    sDialogSnapID[sDialogSnapCount] = gDialogID;
+                    sDialogSnapPos[sDialogSnapCount] = gDialogTextPos;
+                    sDialogSnapCount++;
                 }
             }
-            s32 _cur = 0;
-            for (s32 _i = 0; _i < _nStarts; _i++)
-                if (_starts[_i] <= gDialogTextPos) _cur = _i;
-            if (sDialogScrollback > _cur) sDialogScrollback = _cur;
-            if (sDialogScrollback > 0)
-                gDialogTextPos = _starts[_cur - sDialogScrollback];
+        }
+        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL
+            && sDialogSnapCount > 0) {
+            if (sDialogScrollback > sDialogSnapCount - 1)
+                sDialogScrollback = sDialogSnapCount - 1;
+            if (sDialogScrollback > 0) {
+                s32 _idx = sDialogSnapCount - 1 - sDialogScrollback;
+                gDialogTextPos = sDialogSnapPos[_idx];
+                _renderDialog = segmented_to_virtual(
+                    dialogTable[sDialogSnapID[_idx]]);
+            }
         }
 #if defined(VERSION_JP) || defined(VERSION_SH)
-        handle_dialog_text_and_pages(0, dialog);
+        handle_dialog_text_and_pages(0, _renderDialog);
 #else
-        handle_dialog_text_and_pages(0, dialog, lowerBound);
+        handle_dialog_text_and_pages(0, _renderDialog, lowerBound);
 #endif
         gDialogTextPos = _savedTextPos;
         gLastDialogPageStrPos = _savedLastPage;
