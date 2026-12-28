@@ -204,8 +204,8 @@ void touch_motion(struct TouchEvent* event) {
         // sebelumnya, ke atas balik ke halaman yang lebih baru.
         { extern void dialog_touch_scroll(int dir);
           float _sdy = event->y - s_dialogScrollAnchorY;
-          if (_sdy > 0.10f) { dialog_touch_scroll(1); s_dialogScrollAnchorY = event->y; }
-          else if (_sdy < -0.10f) { dialog_touch_scroll(-1); s_dialogScrollAnchorY = event->y; } }
+          if (_sdy > 0.06f) { dialog_touch_scroll(1); s_dialogScrollAnchorY = event->y; }
+          else if (_sdy < -0.06f) { dialog_touch_scroll(-1); s_dialogScrollAnchorY = event->y; } }
     }
     // Menu ImGui kebuka: batalkan jari move yang lagi jalan, sentuhan
     // menu tidak boleh bocor jadi gerak Mario.

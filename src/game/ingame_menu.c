@@ -110,17 +110,14 @@ s8 gDialogBoxType = DIALOG_TYPE_ROTATE;
 s16 gDialogID = -1;
 s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
-// Scrollback dialog: riwayat posisi awal tiap halaman yang sudah
-// dilewati, drag vertikal pas dialog buat baca halaman sebelumnya.
-static s16 sDialogPageHist[64];
-static s32 sDialogPageHistCount = 0;
-static s16 sDialogHistID = -1;
+// Scrollback dialog: drag vertikal pas dialog buat baca halaman
+// sebelumnya. Posisi awal halaman dihitung langsung dari teks
+// dialog (scan newline), tidak ngandelin riwayat tercatat.
 static s32 sDialogScrollback = 0; // berapa halaman ke belakang
 void dialog_touch_scroll(s32 dir) {
     sDialogScrollback += dir;
     if (sDialogScrollback < 0) sDialogScrollback = 0;
-    if (sDialogScrollback > sDialogPageHistCount)
-        sDialogScrollback = sDialogPageHistCount;
+    if (sDialogScrollback > 64) sDialogScrollback = 64;
 }
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
@@ -1779,11 +1776,6 @@ void render_dialog_entries(void) {
 #else
     dialogTable = segmented_to_virtual(seg2_dialog_table);
 #endif
-    if (gDialogID != sDialogHistID) {
-        sDialogHistID = gDialogID;
-        sDialogPageHistCount = 0;
-        sDialogScrollback = 0;
-    }
     dialog = segmented_to_virtual(dialogTable[gDialogID]);
 
     // if the dialog entry is invalid, set the ID to -1.
@@ -1845,8 +1837,6 @@ void render_dialog_entries(void) {
             gDialogScrollOffsetY += dialog->linesPerBox * 2;
 
             if (gDialogScrollOffsetY >= dialog->linesPerBox * DIAG_VAL1) {
-                if (sDialogPageHistCount < 64)
-                    sDialogPageHist[sDialogPageHistCount++] = gDialogTextPos;
                 sDialogScrollback = 0;
                 gDialogTextPos = gLastDialogPageStrPos;
                 gDialogBoxState = DIALOG_STATE_VERTICAL;
@@ -1874,6 +1864,7 @@ void render_dialog_entries(void) {
             if (gDialogBoxOpenTimer == DEFAULT_DIALOG_BOX_ANGLE) {
                 gDialogBoxState = DIALOG_STATE_OPENING;
                 gDialogID = -1;
+                sDialogScrollback = 0;
                 gDialogTextPos = 0;
                 gLastDialogResponse = 0;
                 gLastDialogPageStrPos = 0;
@@ -1900,9 +1891,30 @@ void render_dialog_entries(void) {
     {
         s16 _savedTextPos = gDialogTextPos;
         s16 _savedLastPage = gLastDialogPageStrPos;
-        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL
-            && sDialogScrollback <= sDialogPageHistCount)
-            gDialogTextPos = sDialogPageHist[sDialogPageHistCount - sDialogScrollback];
+        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL) {
+            // Scan teks dialog: halaman baru mulai sesudah newline
+            // ke-linesPerBox. Cari halaman sekarang, mundur sekian.
+            u8 *_str = segmented_to_virtual(dialog->str);
+            s16 _starts[65];
+            s32 _nStarts = 0;
+            s32 _line = 1;
+            _starts[_nStarts++] = 0;
+            for (s32 _i = 0; _str[_i] != DIALOG_CHAR_TERMINATOR && _nStarts < 65; _i++) {
+                if (_str[_i] == DIALOG_CHAR_NEWLINE) {
+                    _line++;
+                    if (_line == dialog->linesPerBox + 1) {
+                        _starts[_nStarts++] = _i + 1;
+                        _line = 1;
+                    }
+                }
+            }
+            s32 _cur = 0;
+            for (s32 _i = 0; _i < _nStarts; _i++)
+                if (_starts[_i] <= gDialogTextPos) _cur = _i;
+            if (sDialogScrollback > _cur) sDialogScrollback = _cur;
+            if (sDialogScrollback > 0)
+                gDialogTextPos = _starts[_cur - sDialogScrollback];
+        }
 #if defined(VERSION_JP) || defined(VERSION_SH)
         handle_dialog_text_and_pages(0, dialog);
 #else
