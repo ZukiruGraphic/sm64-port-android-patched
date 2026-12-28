@@ -1901,6 +1901,7 @@ void render_dialog_entries(void) {
     {
         s16 _savedTextPos = gDialogTextPos;
         s16 _savedLastPage = gLastDialogPageStrPos;
+        s32 _scrollbackRender = 0;
         struct DialogEntry *_renderDialog = dialog;
         // Simpan teks yang lagi tampil (sekali per halaman/dialog).
         if (gDialogBoxState == DIALOG_STATE_VERTICAL) {
@@ -1920,6 +1921,7 @@ void render_dialog_entries(void) {
                 sDialogScrollback = sDialogSnapCount - 1;
             if (sDialogScrollback > 0) {
                 s32 _idx = sDialogSnapCount - 1 - sDialogScrollback;
+                _scrollbackRender = 1;
                 gDialogTextPos = sDialogSnapPos[_idx];
                 _renderDialog = segmented_to_virtual(
                     dialogTable[sDialogSnapID[_idx]]);
@@ -1930,8 +1932,14 @@ void render_dialog_entries(void) {
 #else
         handle_dialog_text_and_pages(0, _renderDialog, lowerBound);
 #endif
-        gDialogTextPos = _savedTextPos;
-        gLastDialogPageStrPos = _savedLastPage;
+        // Restore CUMA pas render scrollback. Render normal harus
+        // biarin handle_dialog_text_and_pages update
+        // gLastDialogPageStrPos, kalo di-restore tiap frame dialog
+        // ngeloop balik ke halaman pertama pas diklik.
+        if (_scrollbackRender) {
+            gDialogTextPos = _savedTextPos;
+            gLastDialogPageStrPos = _savedLastPage;
+        }
     }
 
     if (gLastDialogPageStrPos == -1 && gLastDialogResponse == 1) {
