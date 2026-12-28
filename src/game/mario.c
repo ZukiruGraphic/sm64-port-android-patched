@@ -1420,7 +1420,7 @@ void update_mario_inputs(struct MarioState *m) {
     if (Cheats.MoonJump) {
         if (m->controller->buttonDown & A_BUTTON)
             m->vel[1] = 30.0f;
-        else if (m->controller->buttonDown & B_BUTTON)
+        else if (m->controller->buttonDown & Z_TRIG)
             m->vel[1] = -30.0f;
         else if (m->vel[1] > 2.0f)
             m->vel[1] = 2.0f;
