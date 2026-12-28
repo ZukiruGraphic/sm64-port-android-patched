@@ -336,9 +336,9 @@ s32 perform_ground_step(struct MarioState *m) {
     // NoClip: semua collider mati (objek/wall/entity/ground/
     // atap), posisi digeser langsung, kontrol bebas A/B.
     if (Cheats.NoClip) {
-        m->pos[0] += m->vel[0];
+        m->pos[0] += m->forwardVel * sins(m->faceAngle[1]);
         m->pos[1] += m->vel[1];
-        m->pos[2] += m->vel[2];
+        m->pos[2] += m->forwardVel * coss(m->faceAngle[1]);
         vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return GROUND_STEP_NONE;
     }
@@ -631,9 +631,9 @@ void apply_vertical_wind(struct MarioState *m) {
 
 s32 perform_air_step(struct MarioState *m, u32 stepArg) {
     if (Cheats.NoClip) {
-        m->pos[0] += m->vel[0];
+        m->pos[0] += m->forwardVel * sins(m->faceAngle[1]);
         m->pos[1] += m->vel[1];
-        m->pos[2] += m->vel[2];
+        m->pos[2] += m->forwardVel * coss(m->faceAngle[1]);
         vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return AIR_STEP_NONE;
     }

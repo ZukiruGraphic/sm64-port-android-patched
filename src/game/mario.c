@@ -1435,6 +1435,11 @@ void update_mario_inputs(struct MarioState *m) {
     /* NoClip kontrol bebas: A naik, B turun, input A/B diblokir
        dari Mario selama hack nyala. */
     if (Cheats.NoClip) {
+        // Bypass void/warp reset: action kematian/cutscene
+        // dipaksa balik freefall, health dijaga penuh.
+        if ((m->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE)
+            set_mario_action(m, ACT_FREEFALL, 0);
+        m->health = 0x880;
         if (m->controller->buttonDown & A_BUTTON)
             m->vel[1] = 30.0f;
         else if (m->controller->buttonDown & B_BUTTON)
