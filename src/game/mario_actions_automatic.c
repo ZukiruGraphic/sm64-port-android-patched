@@ -664,7 +664,6 @@ s32 act_grabbed(struct MarioState *m) {
     return FALSE;
 }
 
-static s16 sCannonStickPitch = 0;
 s32 act_in_cannon(struct MarioState *m) {
     struct Object *marioObj = m->marioObj;
     s16 startFacePitch = m->faceAngle[0];
@@ -696,17 +695,12 @@ s32 act_in_cannon(struct MarioState *m) {
 
                 marioObj->oMarioCannonObjectYaw = m->usedObj->oMoveAngleYaw;
                 marioObj->oMarioCannonInputYaw = 0;
-                sCannonStickPitch = 0;
-
-                // Kamera custom disinkronkan ke belakang arah meriam
-                // biar drag kamera = aim meriam (bukan aim vanilla
-                // yang lepas dari kamera). Pitch kamera 0x2000
-                // (default) = elevasi tembak ~40 derajat.
+                // Buang drag sisa biar aim tidak loncat pas masuk.
                 {
-                    extern void custom_camera_set_aim(int, int);
-                    custom_camera_set_aim(
-                        (s16)(m->faceAngle[1] + 0x8000),
-                        0x3C71 - m->faceAngle[0]);
+                    extern float g_camDragYaw;
+                    extern float g_camDragPitch;
+                    g_camDragYaw = 0;
+                    g_camDragPitch = 0;
                 }
 
                 m->actionState = 2;
@@ -714,21 +708,23 @@ s32 act_in_cannon(struct MarioState *m) {
             break;
 
         case 2: {
-            // Aim ngikut kamera custom: yaw tembak = arah hadap
-            // kamera (yaw kamera + 180 derajat), elevasi tembak
-            // kebalikan pitch kamera (kamera naik/lihat ke bawah =
-            // tembakan turun, kamera turun/lihat ke atas = naik).
-            // Analog tetap bisa geser halus sebagai offset.
-            extern int custom_camera_yaw(void);
-            extern int custom_camera_pitch(void);
-            sCannonStickPitch -= (s16)(m->controller->stickY * 10.0f);
-            if (sCannonStickPitch > 0x2000) sCannonStickPitch = 0x2000;
-            if (sCannonStickPitch < -0x2000) sCannonStickPitch = -0x2000;
+            // Aim meriam = faceAngle langsung: reticle kamera
+            // first-person (mode_cannon_camera) dan vel tembakan
+            // sama-sama pakai faceAngle[0], jadi elevasi tembak
+            // persis arah bidikan. Drag kamera menggeser aim:
+            // drag ke atas = bidik/tembak lebih tinggi, drag ke
+            // bawah = lebih rendah. Cara lama menurunkan elevasi
+            // dari pitch orbit custom (0x3C71 - pitch) itu offset
+            // ~85 derajat dari arah pandang dan pitch-nya ketimpa
+            // restore vanilla->custom, jadi tembakan selalu ke atas.
+            extern float g_camDragYaw;
+            extern float g_camDragPitch;
+            m->faceAngle[0] -= (s16)(m->controller->stickY * 10.0f);
+            m->faceAngle[0] += (s16)(-g_camDragPitch * 3.0f);
             marioObj->oMarioCannonInputYaw -= (s16)(m->controller->stickX * 10.0f);
-            m->faceAngle[0] = (s16)(0x3C71 - custom_camera_pitch()
-                                    + sCannonStickPitch);
-            marioObj->oMarioCannonObjectYaw =
-                (s16)(custom_camera_yaw() + 0x8000);
+            marioObj->oMarioCannonInputYaw += (s16)(g_camDragYaw * 3.0f);
+            g_camDragYaw = 0;
+            g_camDragPitch = 0;
 
             if (m->faceAngle[0] > 0x38E3) {
                 m->faceAngle[0] = 0x38E3;

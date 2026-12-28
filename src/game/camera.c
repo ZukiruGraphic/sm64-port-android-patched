@@ -3320,6 +3320,11 @@ void update_camera(struct Camera *c) {
         extern int g_ZoomHold; g_ZoomHold = 0;
         // JANGAN SNAP! SNAP motong spline Intro (Peach -> pipa), kamera langsung loncat, muka Peach ke-skip!
         // Big scene biar jalanin spline-nya sendiri (smooth), custom OFF total, gak usah di-snap!
+    } else if (c->mode == CAMERA_MODE_INSIDE_CANNON) {
+        // Di dalam meriam: reticle first-person vanilla yang pegang
+        // kamera (mode_cannon_camera), orbit custom jangan nimpa.
+        // Drag dikonsumsi act_in_cannon buat geser aim meriam.
+        // Restore yaw/pitch custom ditunda sampai keluar meriam.
     } else {
         // MODE CUSTOM! c->cutscene == 0 + _pending == 0 = GAK ADA SCENE, GAMEPLAY MURNI!
         // Baru keluar dari VANILLA (scene selesai / di-skip) -> BALIKIN zoom/yaw/pitch custom terakhir!
