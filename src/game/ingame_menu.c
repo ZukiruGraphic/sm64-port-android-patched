@@ -118,10 +118,18 @@ static s16 sDialogSnapID[64];
 static s16 sDialogSnapPos[64];
 static s32 sDialogSnapCount = 0;
 static s32 sDialogScrollback = 0; // berapa halaman ke belakang
+static s32 sDialogScrollAnim = 0; // frame animasi geser teks
+static s32 sDialogScrollDir = 0;  // 1 = mundur (teks turun), -1 = maju (teks naik)
 s32 dialog_touch_scroll(s32 dir) {
+    s32 _old = sDialogScrollback;
     sDialogScrollback += dir;
     if (sDialogScrollback < 0) sDialogScrollback = 0;
     if (sDialogScrollback > 63) sDialogScrollback = 63;
+    if (sDialogScrollback != _old) {
+        sDialogScrollAnim = 8;
+        sDialogScrollDir = dir;
+        play_sound(SOUND_MENU_MESSAGE_NEXT_PAGE, gDefaultSoundArgs);
+    }
     return sDialogScrollback;
 }
 static void dialog_snapshot_clear(void) {
@@ -1926,6 +1934,13 @@ void render_dialog_entries(void) {
                 _renderDialog = segmented_to_virtual(
                     dialogTable[sDialogSnapID[_idx]]);
             }
+        }
+        if (sDialogScrollAnim > 0) {
+            // Mundur: teks turun dari atas. Maju: teks naik dari bawah.
+            f32 _off = (f32) sDialogScrollAnim * 12.0f
+                     * (sDialogScrollDir > 0 ? 1.0f : -1.0f);
+            create_dl_translation_matrix(MENU_MTX_NOPUSH, 0, _off, 0);
+            sDialogScrollAnim--;
         }
 #if defined(VERSION_JP) || defined(VERSION_SH)
         handle_dialog_text_and_pages(0, _renderDialog);

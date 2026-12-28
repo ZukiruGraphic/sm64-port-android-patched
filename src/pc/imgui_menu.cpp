@@ -50,7 +50,8 @@ static float s_camDxSmooth = 0, s_camDySmooth = 0; // filter drag, biar geser ha
 static SDL_FingerID s_camFingerId = 0;
 static SDL_FingerID s_dialogFingerId = 0;
 extern "C" void imgui_show_toast(const char *text);
-static float s_dialogAnchorY = 0.0f; // Jari kamera, biar gak ketimpa jari joystick
+static float s_dialogAnchorY = 0.0f;
+static bool s_dialogStepped = false; // satu drag = satu halaman // Jari kamera, biar gak ketimpa jari joystick
 static float s_lastFingerY = -1;
 
 extern "C" {
@@ -176,10 +177,12 @@ void imgui_menu_process_event(void *ev) {
               if (event->type == SDL_FINGERDOWN) {
                   s_dialogFingerId = event->tfinger.fingerId;
                   s_dialogAnchorY = event->tfinger.y;
+                  s_dialogStepped = false;
               } else if (event->type == SDL_FINGERMOTION
                          && event->tfinger.fingerId == s_dialogFingerId) {
                   float dy = event->tfinger.y - s_dialogAnchorY;
-                  if (dy > 0.06f || dy < -0.06f) {
+                  if (!s_dialogStepped && (dy > 0.06f || dy < -0.06f)) {
+                      s_dialogStepped = true;
                       int back = dialog_touch_scroll(dy > 0 ? 1 : -1);
                       s_dialogAnchorY = event->tfinger.y;
                       char buf[64];
