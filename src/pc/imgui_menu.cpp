@@ -185,6 +185,16 @@ void imgui_menu_process_event(void *ev) {
           extern void touchscreen_pulse_button(int);
           touchscreen_pulse_button(0x8000); // A_BUTTON
       } }
+    // Dialog tap di level SDL: state dialog asli (gDialogID), bypass
+    // flag freshness cutscene. Tap di mana saja pas dialog = advance,
+    // di-queue level-game, di-consume render_dialog_entries.
+    { extern short gDialogID;
+      extern short gMenuMode;
+      if (event->type == SDL_FINGERDOWN && !g_imgui_visible
+          && !g_showDialogLog && gDialogID != -1 && gMenuMode == -1) {
+          extern void touchscreen_queue_dialog_advance(void);
+          touchscreen_queue_dialog_advance();
+      } }
     // Pause menu native: touch control continuous scroll + klik item.
     { extern short gMenuMode;
       if (gMenuMode == 1 && !g_imgui_visible && !g_showDialogLog
@@ -587,6 +597,27 @@ void imgui_menu_frame() {
     }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
 
+    // DEBUG dialog sementara: nilai buat QA screenshot.
+    { extern short gDialogID;
+      extern signed char gDialogBoxState;
+      if (gDialogID != -1) {
+          extern int g_dbgDialogQueueCount, g_dbgDialogConsumeCount;
+          extern unsigned int g_dbgLastTouchDownFrame, gGlobalTimer;
+          extern int touchscreen_dialog_advance_pending(void);
+          extern int minimap_active(float*, float*, float*, float*, float*, float*);
+          float _a,_b,_c,_d,_e,_f;
+          char buf[160];
+          snprintf(buf, sizeof(buf),
+              "DBG dlg=%d state=%d queue=%d consume=%d pend=%d touch=%u now=%u map=%d",
+              gDialogID, gDialogBoxState, g_dbgDialogQueueCount,
+              g_dbgDialogConsumeCount, touchscreen_dialog_advance_pending(),
+              g_dbgLastTouchDownFrame, gGlobalTimer,
+              minimap_active(&_a,&_b,&_c,&_d,&_e,&_f));
+          ImDrawList* dl = ImGui::GetForegroundDrawList();
+          dl->AddRectFilled(ImVec2(8,8), ImVec2(8 + ImGui::CalcTextSize(buf).x + 12, 40),
+                            IM_COL32(0,0,0,180));
+          dl->AddText(ImVec2(14,14), IM_COL32(255,255,0,255), buf);
+      } }
     // MINIMAP LINGKARAN kanan atas: base map + obstacle realtime dari atas
     // (geometri collision), marker entitas, auto-rotate ikut arah kamera.
     {

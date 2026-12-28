@@ -41,12 +41,18 @@ int minimap_active(float *marioX, float *marioY, float *marioZ,
     extern unsigned int g_menuTouchModeFrame;
     if (gMarioState == NULL || gCurrentArea == NULL || gCurrLevelNum <= 0) return 0;
     if (g_menuTouchMode != 0 && gGlobalTimer - g_menuTouchModeFrame <= 10) return 0; // title/file select
-    if (gPauseScreenMode != 0) return 0; // pause menu: hide
-    if (gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN) return 0; // lagi pause
-    { extern unsigned int g_minimapPlayModeNormalFrame;
-      // Harus lagi di play mode normal frame ini/frame lalu. Title/logo/
-      // file select/pause gak manggil play_mode_normal, jadi ke-hide.
-      if (gGlobalTimer - g_minimapPlayModeNormalFrame > 2) return 0; }
+    { extern short gDialogID;
+      extern short gMenuMode;
+      int dialogOpen = (gDialogID != -1 && gMenuMode == -1);
+      // Dialog: minimap tetap tampil di semua map, sama kayak kastil.
+      // Gate pause/play-mode di bawah beda perilaku course vs kastil
+      // pas dialog NPC, jadi dialog override gate itu (title tetap hide).
+      if (!dialogOpen) {
+          if (gPauseScreenMode != 0) return 0; // pause menu: hide
+          if (gCameraMovementFlags & CAM_MOVE_PAUSE_SCREEN) return 0; // lagi pause
+          { extern unsigned int g_minimapPlayModeNormalFrame;
+            if (gGlobalTimer - g_minimapPlayModeNormalFrame > 2) return 0; }
+      } }
     // Cutscene: hide, kecuali dialog/event (baca dialog/sign, nunggu dialog).
     // Selain itu cuma pas Mario bisa digerakin (action bukan grup cutscene).
     if ((gMarioState->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE
