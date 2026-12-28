@@ -131,21 +131,13 @@ static int s_tapFinger = 0;
 // render_dialog_entries pas state VERTICAL, bypass edge controller.
 static int s_dialogAdvancePending = 0;
 static u32 s_dialogAdvanceFrame = 0;
-// Debug overlay dialog (sementara, buat QA screenshot): hitungan
-// queue/consume + frame touch_down terakhir.
-int g_dbgDialogQueueCount = 0;
-int g_dbgDialogConsumeCount = 0;
-unsigned int g_dbgLastTouchDownFrame = 0;
-int touchscreen_dialog_advance_pending(void) { return s_dialogAdvancePending; }
 void touchscreen_queue_dialog_advance(void) {
     s_dialogAdvancePending = 1;
     s_dialogAdvanceFrame = gGlobalTimer;
-    g_dbgDialogQueueCount++;
 }
 int touchscreen_consume_dialog_advance(void) {
     if (!s_dialogAdvancePending) return 0;
     s_dialogAdvancePending = 0;
-    g_dbgDialogConsumeCount++;
     // Kedaluwarsa: cukup melewati OPENING 12 + HORIZONTAL 8 tick,
     // jangan sampai bocor advance dialog berikutnya.
     return gGlobalTimer - s_dialogAdvanceFrame <= 90;
@@ -180,7 +172,6 @@ struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLen
 
 void touch_down(struct TouchEvent* event) {
     struct Position pos;
-    g_dbgLastTouchDownFrame = gGlobalTimer;
     // Menu clickable: tap di mana aja = klik di titik itu, jangan aktifin
     // tombol/joystick virtual di bawahnya (biar gak dobel A/START di kursor lama).
     // Tap di area ImGui tetap buat ImGui.
@@ -355,8 +346,10 @@ void touch_up(struct TouchEvent* event) {
         float dy = event->y - s_tapStartY;
         s_tapFinger = 0;
         // Tap singkat (bukan drag gerak/kamera) pas cutscene/dialog:
+        extern short gMenuMode;
         if (dx * dx + dy * dy < 0.045f * 0.045f
             && gGlobalTimer - s_tapStartFrame <= 30
+            && gMenuMode != 2 && gMenuMode != 3
             && g_cutsceneTouchSkippable
             && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
             if (g_cutsceneTouchDialog) {

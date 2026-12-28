@@ -227,6 +227,62 @@ void imgui_menu_process_event(void *ev) {
                   gBackClosePause = 1;
           }
       } }
+    // Save menu course-complete (SAVE & CONTINUE / SAVE & QUIT /
+    // SAVE & EXIT GAME / CONTINUE, DON'T SAVE): gMenuMode 2/3, state
+    // VERTICAL (1), pilihan gDialogLineNum 1..4. Dulu tidak ada handler
+    // sama sekali (pause cuma mode 1, dialog cuma mode -1, tombol aksi
+    // HUD mati pas cutscene) jadi menu ini mustahil disentuh.
+    // Drag vertikal = scroll pilihan kontinu (clamp 1..4 kayak
+    // handle_menu_scrolling asli, tidak wrap). Tap di baris item =
+    // pilih + konfirmasi item itu; tap di luar baris = konfirmasi
+    // pilihan sekarang. Baris item di koordinat game 320x240:
+    // y=86,66,46,26 (render_save_confirmation(100,86,...,20)), pusat
+    // glyph ~y+8, jadi fraksi layar dari atas pusat baris pertama
+    // 1-(86+8)/240=0.608, jarak antar baris 20/240=0.0833.
+    { extern short gMenuMode;
+      extern signed char gDialogBoxState;
+      if ((gMenuMode == 2 || gMenuMode == 3) && gDialogBoxState == 1
+          && !g_imgui_visible && !g_showDialogLog
+          && (event->type == SDL_FINGERDOWN
+              || event->type == SDL_FINGERMOTION
+              || event->type == SDL_FINGERUP)) {
+          static float s_saveAnchorY = 0.0f, s_saveStartX = 0.0f, s_saveStartY = 0.0f;
+          static long long s_saveFinger = 0;
+          extern signed char gDialogLineNum;
+          extern int gSaveTouchConfirm;
+          if (event->type == SDL_FINGERDOWN && s_saveFinger == 0) {
+              s_saveFinger = (long long) event->tfinger.fingerId;
+              s_saveAnchorY = s_saveStartY = event->tfinger.y;
+              s_saveStartX = event->tfinger.x;
+          } else if (event->type == SDL_FINGERMOTION
+                     && (long long) event->tfinger.fingerId == s_saveFinger) {
+              float dy = event->tfinger.y - s_saveAnchorY;
+              while (dy > 0.035f) { // drag ke bawah: pilihan turun
+                  if (gDialogLineNum < 4) gDialogLineNum++;
+                  s_saveAnchorY += 0.035f; dy -= 0.035f;
+              }
+              while (dy < -0.035f) { // drag ke atas: pilihan naik
+                  if (gDialogLineNum > 1) gDialogLineNum--;
+                  s_saveAnchorY -= 0.035f; dy += 0.035f;
+              }
+          } else if (event->type == SDL_FINGERUP
+                     && (long long) event->tfinger.fingerId == s_saveFinger) {
+              s_saveFinger = 0;
+              // Tap tanpa geser jauh = konfirmasi.
+              if (fabsf(event->tfinger.y - s_saveStartY) < 0.02f
+                  && fabsf(event->tfinger.x - s_saveStartX) < 0.03f) {
+                  float fy = event->tfinger.y;
+                  float rowTop = 0.608f - 0.0833f * 0.5f; // tepi atas baris 1
+                  if (fy >= rowTop && fy < rowTop + 0.0833f * 4.0f) {
+                      int row = (int)((fy - rowTop) / 0.0833f) + 1;
+                      if (row < 1) row = 1;
+                      if (row > 4) row = 4;
+                      gDialogLineNum = (signed char) row;
+                  }
+                  gSaveTouchConfirm = 1;
+              }
+          }
+      } }
     if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
         int w = 0, h = 0;
         SDL_Window *win = SDL_GetWindowFromID(event->tfinger.windowID);
@@ -288,7 +344,7 @@ void imgui_menu_process_event(void *ev) {
           } }
         extern int g_editButtonMode;
         { extern short gMenuMode;
-          if (gMenuMode == 1) { // pause menu: kamera mati, drag buat scroll item
+          if (gMenuMode == 1 || gMenuMode == 2 || gMenuMode == 3) { // pause/save menu: kamera mati, drag buat scroll item
               s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
               g_camDragYaw = 0; g_camDragPitch = 0;
               return;
@@ -597,27 +653,6 @@ void imgui_menu_frame() {
     }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
 
-    // DEBUG dialog sementara: nilai buat QA screenshot.
-    { extern short gDialogID;
-      extern signed char gDialogBoxState;
-      if (gDialogID != -1) {
-          extern int g_dbgDialogQueueCount, g_dbgDialogConsumeCount;
-          extern unsigned int g_dbgLastTouchDownFrame, gGlobalTimer;
-          extern int touchscreen_dialog_advance_pending(void);
-          extern int minimap_active(float*, float*, float*, float*, float*, float*);
-          float _a,_b,_c,_d,_e,_f;
-          char buf[160];
-          snprintf(buf, sizeof(buf),
-              "DBG dlg=%d state=%d queue=%d consume=%d pend=%d touch=%u now=%u map=%d",
-              gDialogID, gDialogBoxState, g_dbgDialogQueueCount,
-              g_dbgDialogConsumeCount, touchscreen_dialog_advance_pending(),
-              g_dbgLastTouchDownFrame, gGlobalTimer,
-              minimap_active(&_a,&_b,&_c,&_d,&_e,&_f));
-          ImDrawList* dl = ImGui::GetForegroundDrawList();
-          dl->AddRectFilled(ImVec2(8,8), ImVec2(8 + ImGui::CalcTextSize(buf).x + 12, 40),
-                            IM_COL32(0,0,0,180));
-          dl->AddText(ImVec2(14,14), IM_COL32(255,255,0,255), buf);
-      } }
     // MINIMAP LINGKARAN kanan atas: base map + obstacle realtime dari atas
     // (geometri collision), marker entitas, auto-rotate ikut arah kamera.
     {

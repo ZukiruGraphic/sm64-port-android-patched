@@ -133,7 +133,9 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
     switch (gDialogID) {
         case 34: name = "Lakitu Bros."; icon = 1; break;
         case 20: case 21: case 22: name = "Peach"; icon = 2; break;
-        case 4: case 47: case 105: case 106:
+        // 1/2/3 = buddy penasihat BOB (ID dari behParam level, bukan
+        // hardcode behavior), 4/105 = cannon BOB, 47/106 = cannon lain.
+        case 1: case 2: case 3: case 4: case 47: case 105: case 106:
             name = "Bob-omb Buddy"; icon = 6; break;
         case 17: case 116: case 128:
             name = "King Bob-omb"; icon = 7; break;
@@ -157,13 +159,19 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
             if (gDialogBoxType == DIALOG_TYPE_ZOOM) { name = "Papan"; icon = 3; }
             break;
     }
-    // Toad dialog ID-nya dari behavior param, kenali dari objek fokus.
+    // Toad/Bob-omb Buddy dialog ID-nya bisa dari behavior param,
+    // kenali dari objek fokus biar tidak jatuh ke nama generik "NPC".
     if (icon == 0 && gCutsceneFocus != NULL) {
         extern const BehaviorScript bhvToadMessage[];
         extern const BehaviorScript bhvEndToad[];
+        extern const BehaviorScript bhvBobombBuddy[];
+        extern const BehaviorScript bhvBobombBuddyOpensCannon[];
         if (gCutsceneFocus->behavior == bhvToadMessage
             || gCutsceneFocus->behavior == bhvEndToad) {
             name = "Toad"; icon = 5;
+        } else if (gCutsceneFocus->behavior == bhvBobombBuddy
+            || gCutsceneFocus->behavior == bhvBobombBuddyOpensCannon) {
+            name = "Bob-omb Buddy"; icon = 6;
         }
     }
     snprintf(gDialogLogName[gDialogLogCount], 32, "%s", name);
@@ -1758,6 +1766,12 @@ void handle_special_dialog_text(s16 dialogID) { // dialog ID tables, in order
 }
 
 s16 gMenuMode = -1;
+// Antrean konfirmasi touch save menu (course complete): di-set
+// imgui_menu.cpp pas tap, di-consume render_course_complete_screen
+// pas state VERTICAL + timer lewat. Bypass edge A/START controller
+// (tombol aksi HUD mati pas cutscene course-complete, jadi tap
+// sebelumnya tidak pernah jadi input apa pun di menu ini).
+int gSaveTouchConfirm = 0;
 
 u8 gEndCutsceneStrEn0[] = { TEXT_FILE_MARIO_EXCLAMATION };
 u8 gEndCutsceneStrEn1[] = { TEXT_POWER_STARS_RESTORED };
@@ -3204,6 +3218,7 @@ s16 render_course_complete_screen(void) {
                 level_set_transition(-1, 0);
                 gDialogTextAlpha = 0;
                 gDialogLineNum = 1;
+                gSaveTouchConfirm = 0;
             }
             break;
         case DIALOG_STATE_VERTICAL:
@@ -3218,6 +3233,7 @@ s16 render_course_complete_screen(void) {
             if (gCourseDoneMenuTimer > 110
                 && (gPlayer3Controller->buttonPressed & A_BUTTON
                  || gPlayer3Controller->buttonPressed & START_BUTTON
+                 || gSaveTouchConfirm
 #ifdef VERSION_EU
                  || gPlayer3Controller->buttonPressed & Z_TRIG
 #endif
@@ -3226,6 +3242,7 @@ s16 render_course_complete_screen(void) {
                 play_sound(SOUND_MENU_STAR_SOUND, gDefaultSoundArgs);
                 gDialogBoxState = DIALOG_STATE_OPENING;
                 gMenuMode = -1;
+                gSaveTouchConfirm = 0;
                 num = gDialogLineNum;
                 gCourseDoneMenuTimer = 0;
                 gCourseCompleteCoins = 0;
