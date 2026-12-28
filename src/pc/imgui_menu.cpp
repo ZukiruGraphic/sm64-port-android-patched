@@ -7,6 +7,7 @@
 #include "joystick_tex_rgba.h"
 #include <GLES2/gl2.h>
 #include "imgui.h"
+#include "imgui_icon_ext.h"
 #include "imgui_impl_sdl2.h"
 #include "imgui_impl_opengl3.h"
 #include <SDL.h>
@@ -702,14 +703,10 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
                                               : IM_COL32(18, 28, 44, 215), 48);
         dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
-        const char *gear = "\xEF\x80\x93"; // nf-fa-gear
-        // Ukur glyph di ukuran gambarnya sendiri biar center-nya presisi,
-        // jangan CalcTextSize skala font lalu dikali skala lain.
-        float gearSize = R * 1.05f;
-        ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(gearSize, FLT_MAX, 0.0f, gear);
-        dl->AddText(ImGui::GetFont(), gearSize,
-                    ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f),
-                    IM_COL32(255, 255, 255, 255), gear);
+        // Tengahin dari bbox tinta glyph (ekstensi imgui_icon_ext.h),
+        // bukan kotak advance CalcTextSize yang bikin icon geser.
+        ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
+                                   IM_COL32(255, 255, 255, 255)); // nf-fa-gear
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
     }
     // Overlay ZU / ZD DISABLE - FORCE CLOSE PAS OPEN, DisplaySize masih 0 pas baru open + NoMove + Always bikin ImGui crash
