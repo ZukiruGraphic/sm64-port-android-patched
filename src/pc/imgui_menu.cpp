@@ -503,11 +503,22 @@ void imgui_menu_frame() {
         // Strip scrollbar dikecualikan total dari drag menu biar dua
         // fungsi ini tidak pernah tabrakan/rebutan.
         {
+            // Lerp + fling kayak UI native Android: posisi scroll asli
+            // ngejar target pakai lerp eksponensial (frame-rate
+            // independent), lepas jari targetnya tetap meluncur pakai
+            // kecepatan terakhir lalu melambat kena gesekan.
             static bool s_dragScroll = false;
             static float s_dragStartY = 0.0f, s_dragStartScroll = 0.0f;
+            static float s_scrollTarget = -1.0f; // -1 = belum sync
+            static float s_scrollVel = 0.0f;     // px/detik
             ImVec2 wp = ImGui::GetWindowPos();
             ImVec2 ws = ImGui::GetWindowSize();
             ImVec2 mp = ImGui::GetIO().MousePos;
+            float dt = ImGui::GetIO().DeltaTime;
+            if (dt <= 0.0f) dt = 1.0f / 60.0f;
+            if (dt > 0.05f) dt = 0.05f;
+            float maxScroll = ImGui::GetScrollMaxY();
+            if (s_scrollTarget < 0.0f) s_scrollTarget = ImGui::GetScrollY();
             float sbStrip = ImGui::GetStyle().ScrollbarSize * 1.6f;
             bool inContent = mp.x >= wp.x && mp.x < wp.x + ws.x - sbStrip
                           && mp.y >= wp.y && mp.y < wp.y + ws.y;
@@ -517,12 +528,43 @@ void imgui_menu_frame() {
                 s_dragScroll = inContent && !ImGui::IsAnyItemHovered()
                             && !ImGui::IsAnyItemActive();
                 s_dragStartY = mp.y;
-                s_dragStartScroll = ImGui::GetScrollY();
+                s_dragStartScroll = s_scrollTarget;
+                s_scrollVel = 0.0f;
             }
-            if (!ImGui::IsMouseDown(0)) s_dragScroll = false;
             if (s_dragScroll && ImGui::IsMouseDown(0)) {
-                ImGui::SetScrollY(s_dragStartScroll - (mp.y - s_dragStartY));
+                float prevTarget = s_scrollTarget;
+                s_scrollTarget = s_dragStartScroll - (mp.y - s_dragStartY);
+                if (s_scrollTarget < 0.0f) s_scrollTarget = 0.0f;
+                if (s_scrollTarget > maxScroll) s_scrollTarget = maxScroll;
+                // Kecepatan buat fling, dihaluskan biar tidak loncat.
+                float instVel = (s_scrollTarget - prevTarget) / dt;
+                s_scrollVel = s_scrollVel * 0.7f + instVel * 0.3f;
+            } else {
+                if (s_dragScroll && !ImGui::IsMouseDown(0)) s_dragScroll = false;
+                // Fling: target meluncur, kecepatan meluruh eksponensial.
+                if (fabsf(s_scrollVel) > 1.0f) {
+                    s_scrollTarget += s_scrollVel * dt;
+                    s_scrollVel *= expf(-3.5f * dt);
+                    if (s_scrollTarget < 0.0f) { s_scrollTarget = 0.0f; s_scrollVel = 0.0f; }
+                    if (s_scrollTarget > maxScroll) { s_scrollTarget = maxScroll; s_scrollVel = 0.0f; }
+                } else {
+                    s_scrollVel = 0.0f;
+                    // Scrollbar bawaan / ganti tab: target ngikut posisi
+                    // asli biar tidak ditarik balik lerp.
+                    if (!ImGui::IsMouseDown(0)
+                        && fabsf(ImGui::GetScrollY() - s_scrollTarget) > 2.0f
+                        && fabsf(ImGui::GetScrollY() - s_scrollTarget) > maxScroll * 0.5f) {
+                        s_scrollTarget = ImGui::GetScrollY();
+                    }
+                }
             }
+            // Lerp posisi asli ke target: cepat pas drag (tetap nempel
+            // jari tapi halus), sedikit lebih lambat pas fling.
+            float cur = ImGui::GetScrollY();
+            float rate = s_dragScroll ? 18.0f : 12.0f;
+            float next = cur + (s_scrollTarget - cur) * (1.0f - expf(-rate * dt));
+            if (fabsf(s_scrollTarget - next) < 0.5f) next = s_scrollTarget;
+            ImGui::SetScrollY(next);
         }
         if (g_tab == 0) {
             ImGui::TextWrapped("Graphic - sama kayak DISPLAY bawaan game");
