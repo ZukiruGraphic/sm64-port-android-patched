@@ -1450,9 +1450,9 @@ void update_mario_inputs(struct MarioState *m) {
         m->faceAngle[0] = 0;
         m->health = 0x880;
         if (m->controller->buttonDown & A_BUTTON)
-            m->vel[1] = 30.0f;
+            m->vel[1] = NOCLIP_VSPEED;
         else if (m->controller->buttonDown & B_BUTTON)
-            m->vel[1] = -30.0f;
+            m->vel[1] = -NOCLIP_VSPEED;
         else
             m->vel[1] = 0.0f;
         g_noclipVy = m->vel[1];
@@ -1467,7 +1467,7 @@ void update_mario_inputs(struct MarioState *m) {
         m->framesSinceB = 0xFF;
         if (m->controller->stickMag > 8.0f) {
             m->faceAngle[1] = m->intendedYaw;
-            m->forwardVel = m->controller->stickMag * 0.55f;
+            m->forwardVel = m->controller->stickMag * NOCLIP_HSPEED_FACTOR;
         } else {
             m->forwardVel = 0.0f;
         }
@@ -1831,7 +1831,7 @@ s32 execute_mario_action(UNUSED struct Object *o) {
                 // langsung di sini, jangan berhenti total (stuck).
                 struct MarioState *m = gMarioState;
                 f32 spd = m->controller->stickMag > 8.0f
-                    ? m->controller->stickMag * 0.55f : 0.0f;
+                    ? m->controller->stickMag * NOCLIP_HSPEED_FACTOR : 0.0f;
                 if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
                 m->pos[0] += spd * sins(m->faceAngle[1]);
                 m->pos[1] += g_noclipVy;

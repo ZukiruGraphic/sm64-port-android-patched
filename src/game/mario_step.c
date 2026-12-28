@@ -340,7 +340,7 @@ s32 perform_ground_step(struct MarioState *m) {
         // Kecepatan langsung dari analog: action apa pun tidak
         // bisa ngereset gerak noclip jadi stuck.
         f32 spd = m->controller->stickMag > 8.0f
-            ? m->controller->stickMag * 0.55f : 0.0f;
+            ? m->controller->stickMag * NOCLIP_HSPEED_FACTOR : 0.0f;
         if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
         m->pos[0] += spd * sins(m->faceAngle[1]);
         m->pos[1] += g_noclipVy;
@@ -640,7 +640,7 @@ s32 perform_air_step(struct MarioState *m, u32 stepArg) {
         // Kecepatan langsung dari analog: action apa pun tidak
         // bisa ngereset gerak noclip jadi stuck.
         f32 spd = m->controller->stickMag > 8.0f
-            ? m->controller->stickMag * 0.55f : 0.0f;
+            ? m->controller->stickMag * NOCLIP_HSPEED_FACTOR : 0.0f;
         if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
         m->pos[0] += spd * sins(m->faceAngle[1]);
         m->pos[1] += g_noclipVy;
