@@ -3,6 +3,7 @@
 #include <stdlib.h>
 #include <utility>
 #include <math.h>
+#include <signal.h>
 #include "ic_delete_rgba.h"
 #include "kFontInter.h"
 #include "kFontJetBrainsNerdIcons.h"
@@ -147,9 +148,41 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
 }
 
 static SDL_FingerID s_menuFingerId = 0; // jari yang lagi megang menu ImGui
+
+// Tombol tes force-close (permintaan Shizeu): kecil, tengah atas,
+// selalu kelihatan, satu tap = crash beneran buat buktiin crash.log
+// + breadcrumb ketulis. Geometri satu sumber buat gambar + hit-test.
+static void test_fc_button_rect(ImVec2 disp, ImVec2 *pos, ImVec2 *size) {
+    float h = disp.y * 0.055f;
+    if (h < 34.0f) h = 34.0f;
+    if (h > 52.0f) h = 52.0f;
+    float w = h * 3.4f;
+    *size = ImVec2(w, h);
+    *pos = ImVec2(disp.x * 0.5f - w * 0.5f, disp.y * 0.012f);
+}
+static void test_force_close(void) {
+    // SIGSEGV beneran (bukan exit bersih): native crash handler
+    // nulis signal + fault_addr + breadcrumb ke crash.log, lalu
+    // re-raise SIG_DFL jadi app force close kayak crash asli.
+    volatile int *p = (volatile int *)0;
+    *p = 0xFC;
+    raise(SIGSEGV);
+    abort();
+}
+
 void imgui_menu_process_event(void *ev) {
     SDL_Event *event = (SDL_Event*)ev;
     ImGuiIO &io = ImGui::GetIO();
+    // Tap tombol TEST FC tengah atas: konsumsi duluan sebelum
+    // dialog/pause/camera, langsung force close.
+    if (event->type == SDL_FINGERDOWN && io.DisplaySize.x > 0 && io.DisplaySize.y > 0) {
+        ImVec2 bp, bs;
+        test_fc_button_rect(io.DisplaySize, &bp, &bs);
+        float px = event->tfinger.x * io.DisplaySize.x;
+        float py = event->tfinger.y * io.DisplaySize.y;
+        if (px >= bp.x && px <= bp.x + bs.x && py >= bp.y && py <= bp.y + bs.y)
+            test_force_close();
+    }
     // Navigasi sistem back (Android AC_BACK / Escape): nutup
     // window paling atas dulu, terakhir pause menu game.
     if (event->type == SDL_KEYDOWN
@@ -930,6 +963,30 @@ void imgui_menu_frame() {
         // Padding kiri gede: jangan mepet tepi, teks ketutupan sudut bezel HP.
         dl->AddRectFilled(ImVec2(72, 28), ImVec2(214, 74), IM_COL32(0, 0, 0, 160), 8.0f);
         dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(88, 36), IM_COL32(80, 255, 120, 255), fpsBuf);
+    }
+
+    // Tombol tes force-close tengah atas (selalu kelihatan).
+    {
+        ImVec2 disp = ImGui::GetIO().DisplaySize;
+        ImVec2 bp, bs;
+        test_fc_button_rect(disp, &bp, &bs);
+        ImGui::SetNextWindowPos(bp, ImGuiCond_Always);
+        ImGui::SetNextWindowSize(bs, ImGuiCond_Always);
+        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
+        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.55f, 0.05f, 0.05f, 0.88f));
+        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.08f, 0.08f, 0.95f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.12f, 0.12f, 1.0f));
+        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.95f, 0.18f, 0.18f, 1.0f));
+        if (ImGui::Begin("##testfc", NULL,
+                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
+                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
+                         ImGuiWindowFlags_NoSavedSettings)) {
+            if (ImGui::Button("TEST FC", bs))
+                test_force_close();
+        }
+        ImGui::End();
+        ImGui::PopStyleColor(4);
+        ImGui::PopStyleVar();
     }
 
     // Tampilan joystick auto-center: texture HUD custom (assets/hud),
