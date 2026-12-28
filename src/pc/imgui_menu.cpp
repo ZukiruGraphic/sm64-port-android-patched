@@ -161,6 +161,38 @@ void imgui_menu_process_event(void *ev) {
           } }
         return;
     }
+    // Pause menu native: touch control continuous scroll + klik item.
+    { extern short gMenuMode;
+      if (gMenuMode == 1 && !g_imgui_visible && !g_showDialogLog
+          && (event->type == SDL_FINGERDOWN
+              || event->type == SDL_FINGERMOTION
+              || event->type == SDL_FINGERUP)) {
+          static float s_pauseAnchorY = 0.0f, s_pauseStartY = 0.0f;
+          static long long s_pauseFinger = 0;
+          extern signed char gDialogLineNum;
+          extern int gBackClosePause;
+          if (event->type == SDL_FINGERDOWN && s_pauseFinger == 0) {
+              s_pauseFinger = (long long) event->tfinger.fingerId;
+              s_pauseAnchorY = s_pauseStartY = event->tfinger.y;
+          } else if (event->type == SDL_FINGERMOTION
+                     && (long long) event->tfinger.fingerId == s_pauseFinger) {
+              float dy = event->tfinger.y - s_pauseAnchorY;
+              while (dy > 0.035f) { // scroll kontinu ke bawah
+                  if (gDialogLineNum < 2) gDialogLineNum++;
+                  s_pauseAnchorY += 0.035f; dy -= 0.035f;
+              }
+              while (dy < -0.035f) {
+                  if (gDialogLineNum > 1) gDialogLineNum--;
+                  s_pauseAnchorY -= 0.035f; dy += 0.035f;
+              }
+          } else if (event->type == SDL_FINGERUP
+                     && (long long) event->tfinger.fingerId == s_pauseFinger) {
+              s_pauseFinger = 0;
+              // Tap tanpa geser jauh = klik item terpilih.
+              if (fabsf(event->tfinger.y - s_pauseStartY) < 0.02f)
+                  gBackClosePause = 1;
+          }
+      } }
     if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
         int w = 0, h = 0;
         SDL_Window *win = SDL_GetWindowFromID(event->tfinger.windowID);
@@ -271,7 +303,10 @@ bool imgui_wants_capture() {
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
         { extern int gameplay_active(void);
           if (!gameplay_active()) return false; }
-        ImVec2 lc(c.x - R * 2.0f - 14.0f, c.y); // tombol log dialog
+        ImVec2 pc(c.x - R * 2.0f - 14.0f, c.y); // tombol pause
+        dx = p.x - pc.x; dy = p.y - pc.y;
+        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
+        ImVec2 lc(c.x - R * 4.0f - 28.0f, c.y); // tombol log dialog
         dx = p.x - lc.x; dy = p.y - lc.y;
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
         return false;
@@ -617,9 +652,9 @@ void imgui_menu_frame() {
         extern int g_joyActive;
         extern float g_joyOriginNX, g_joyOriginNY, g_joyCurNX, g_joyCurNY;
         extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
-        extern int imgui_cutscene_active(void);
+        extern int gameplay_active(void);
         // Dialog/cutscene: joystick tidak muncul.
-        if (g_joyActive && !imgui_cutscene_active()) {
+        if (g_joyActive && gameplay_active()) {
             static unsigned int s_joyBaseTex = 0, s_joyKnobTex = 0;
             if (!s_joyBaseTex) {
                 glGenTextures(1, &s_joyBaseTex); glBindTexture(GL_TEXTURE_2D, s_joyBaseTex);
@@ -901,15 +936,16 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         } else if (g_tab == 3) {
             ImGui::TextWrapped("Hacks - sama kayak CHEATS bawaan game");
             ImGui::Separator();
-            ImGui::Checkbox("Enable Cheats", &Cheats.EnableCheats);
-            ImGui::Checkbox("Fly (hold A)", &Cheats.MoonJump);
-            ImGui::Checkbox("God Mode", &Cheats.GodMode);
-            ImGui::Checkbox("Infinite Lives", &Cheats.InfiniteLives);
-            ImGui::Checkbox("Super Speed", &Cheats.SuperSpeed);
-            ImGui::Checkbox("Responsive", &Cheats.Responsive);
-            ImGui::Checkbox("Exit Anywhere", &Cheats.ExitAnywhere);
-            ImGui::Checkbox("Huge Mario", &Cheats.HugeMario);
-            ImGui::Checkbox("Tiny Mario", &Cheats.TinyMario);
+            if (ImGui::Checkbox("Enable Cheats", &Cheats.EnableCheats)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Fly (hold A)", &Cheats.MoonJump)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("God Mode", &Cheats.GodMode)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Infinite Lives", &Cheats.InfiniteLives)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Super Speed", &Cheats.SuperSpeed)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Responsive", &Cheats.Responsive)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Exit Anywhere", &Cheats.ExitAnywhere)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Huge Mario", &Cheats.HugeMario)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("Tiny Mario", &Cheats.TinyMario)) configfile_save(configfile_name());
+            if (ImGui::Checkbox("NoClip (nembus objek, ground tetap)", &Cheats.NoClip)) configfile_save(configfile_name());
         } else if (g_tab == 4) {
             ImGui::Text("System");
             ImGui::Separator();
@@ -1066,16 +1102,31 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImVec2 mp = io.MousePos;
         float dx = mp.x - center.x, dy = mp.y - center.y;
         bool hover = (dx * dx + dy * dy <= (R + 8) * (R + 8));
+        { extern int gameplay_active(void);
+          if (!gameplay_active()) goto skip_log_button; }
         dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
                                               : IM_COL32(18, 28, 44, 215), 48);
         dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
         ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-gear
-        if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
+        if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
         {
-        ImVec2 lc(center.x - R * 2.0f - 14.0f, center.y);
+        // Urutan kiri->kanan: chat log, pause, settings (gear).
+        ImVec2 pc(center.x - R * 2.0f - 14.0f, center.y);
+        dx = mp.x - pc.x; dy = mp.y - pc.y;
+        bool hoverPause = (dx * dx + dy * dy <= (R + 8) * (R + 8));
+        dl->AddCircleFilled(pc, R, hoverPause ? IM_COL32(40, 90, 160, 235)
+                                              : IM_COL32(18, 28, 44, 215), 48);
+        dl->AddCircle(pc, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+        ImGuiExt::DrawIconCentered(dl, pc, R * 1.05f, "\xEF\x81\x8C",
+                                   IM_COL32(255, 255, 255, 255)); // nf-fa-pause
+        if (hoverPause && ImGui::IsMouseClicked(0)) {
+            extern void touchscreen_pulse_button(int);
+            touchscreen_pulse_button(0x1000); // START: pause native
+        }
+        ImVec2 lc(center.x - R * 4.0f - 28.0f, center.y);
         dx = mp.x - lc.x; dy = mp.y - lc.y;
         bool hoverLog = (dx * dx + dy * dy <= (R + 8) * (R + 8));
         dl->AddCircleFilled(lc, R, hoverLog ? IM_COL32(40, 90, 160, 235)

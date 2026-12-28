@@ -8,6 +8,7 @@
 
 #include "platform.h"
 #include "configfile.h"
+#include "cheats.h"
 struct Position { int x; int y; };
 #include "cliopts.h"
 #include "gfx/gfx_screen_config.h"
@@ -119,6 +120,16 @@ static const struct ConfigOption options[] = {
     {.name = "resolution_scale", .type = CONFIG_TYPE_UINT, .uintValue = &g_resolutionScale},
     {.name = "vsync",                .type = CONFIG_TYPE_BOOL, .boolValue = &configWindow.vsync},
     {.name = "enable_60fps",         .type = CONFIG_TYPE_BOOL, .boolValue = &config60Fps},
+    {.name = "cheat_enable",         .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.EnableCheats},
+    {.name = "cheat_moonjump",       .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.MoonJump},
+    {.name = "cheat_godmode",        .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.GodMode},
+    {.name = "cheat_infinite_lives", .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.InfiniteLives},
+    {.name = "cheat_super_speed",    .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.SuperSpeed},
+    {.name = "cheat_responsive",     .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.Responsive},
+    {.name = "cheat_exit_anywhere",  .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.ExitAnywhere},
+    {.name = "cheat_huge_mario",     .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.HugeMario},
+    {.name = "cheat_tiny_mario",     .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.TinyMario},
+    {.name = "cheat_noclip",         .type = CONFIG_TYPE_BOOL, .boolValue = &Cheats.NoClip},
     {.name = "texture_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configFiltering},
     {.name = "scaling_filtering",    .type = CONFIG_TYPE_UINT, .uintValue = &configScalingFiltering},
     {.name = "analog_sens", .type = CONFIG_TYPE_FLOAT, .floatValue = &configAnalogSens},

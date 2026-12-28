@@ -1414,12 +1414,24 @@ void update_mario_inputs(struct MarioState *m) {
 
     debug_print_speed_action_normal(m);
     
-    /* Moonjump cheat */
-    while (Cheats.MoonJump == true && Cheats.EnableCheats == true && m->controller->buttonDown & A_BUTTON ){
-        m->vel[1] = 45.0f; // Fly HOLD A, vel 45!
-        break;   // TODO: Unneeded break?
+    /* Fly cheat ditulis ulang: gerakan bebas, tidak terkunci.
+       Tahan A naik, B turun, lepas melayang; analog tetap
+       menggerakkan Mario horizontal ke arah dorongan. */
+    if (Cheats.MoonJump && Cheats.EnableCheats) {
+        if (m->controller->buttonDown & A_BUTTON)
+            m->vel[1] = 30.0f;
+        else if (m->controller->buttonDown & B_BUTTON)
+            m->vel[1] = -30.0f;
+        else if (m->vel[1] > 2.0f)
+            m->vel[1] = 2.0f;
+        else if (m->vel[1] < -2.0f)
+            m->vel[1] = -2.0f;
+        if (m->controller->stickMag > 8.0f) {
+            m->faceAngle[1] = m->intendedYaw;
+            m->forwardVel = m->controller->stickMag * 0.55f;
+        }
     }
-    /*End of moonjump cheat */
+    /*End of fly cheat */
 
     if (gCameraMovementFlags & CAM_MOVE_C_UP_MODE) {
         if (m->action & ACT_FLAG_ALLOW_FIRST_PERSON) {
@@ -1748,9 +1760,15 @@ s32 execute_mario_action(UNUSED struct Object *o) {
         if (Cheats.InfiniteLives && gMarioState->numLives < 99)
             gMarioState->numLives += 1;
 
-        if (Cheats.SuperSpeed && gMarioState->controller && gMarioState->controller->stickMag > 10) {
-            if (gMarioState->forwardVel > 5) gMarioState->forwardVel = 100;
-            else if (gMarioState->forwardVel < -5) gMarioState->forwardVel = -100;
+        // Speedhack ditulis ulang: cuma mempercepat gerakan Mario.
+        // Kecepatan horizontal digandakan tiap tick selama analog
+        // didorong, cap 90. Dunia/NPC/timer tidak ikut cepat.
+        if (Cheats.SuperSpeed && gMarioState->controller
+            && gMarioState->controller->stickMag > 10
+            && gMarioState->forwardVel > 1.0f) {
+            gMarioState->forwardVel *= 1.35f;
+            if (gMarioState->forwardVel > 90.0f)
+                gMarioState->forwardVel = 90.0f;
         }
     }
     /**

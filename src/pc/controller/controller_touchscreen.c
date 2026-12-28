@@ -109,6 +109,7 @@ void touchscreen_pulse_button(int button) {
 }
 static int s_tapFinger = 0;
 // Cutscene/dialog aktif: flag di-refresh tiap tick mario_execute_cutscene_action.
+extern int gameplay_active(void);
 int imgui_cutscene_active(void) {
     return g_cutsceneTouchFrame != 0
         && gGlobalTimer - g_cutsceneTouchFrame <= 10;
@@ -178,7 +179,7 @@ void touch_down(struct TouchEvent* event) {
           s_tapStartX = event->x;
           s_tapStartY = event->y;
           s_tapStartFrame = gGlobalTimer;
-          if (event->x < 0.4f && s_moveFinger == 0 && !imgui_cutscene_active()) {
+          if (event->x < 0.4f && s_moveFinger == 0 && gameplay_active()) {
               s_moveFinger = event->touchID;
               s_moveOriginX = CORRECT_TOUCH_X(event->x);
               s_moveOriginY = CORRECT_TOUCH_Y(event->y);
@@ -193,11 +194,11 @@ void touch_down(struct TouchEvent* event) {
 
 void touch_motion(struct TouchEvent* event) {
     // Dialog/cutscene: joystick batal, tidak boleh muncul.
-    if (imgui_cutscene_active()) { s_moveFinger = 0; g_joyActive = 0; }
+    if (!gameplay_active()) { s_moveFinger = 0; g_joyActive = 0; }
     // Drag pas dialog: lepas input A/B dulu, biar teks yang lagi
     // scroll bisa dibaca, tidak ke-skip/kecepat sama input nempel.
     if (event->touchID == s_tapFinger && g_cutsceneTouchDialog
-        && imgui_cutscene_active()) {
+        && !gameplay_active()) {
         float _dx = event->x - s_tapStartX;
         float _dy = event->y - s_tapStartY;
         if (_dx * _dx + _dy * _dy > 0.03f * 0.03f) {

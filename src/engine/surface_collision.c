@@ -6,6 +6,7 @@
 #include "game/mario.h"
 #include "game/object_list_processor.h"
 #include "surface_collision.h"
+#include "pc/cheats.h"
 #include "surface_load.h"
 #include "math_util.h"
 #include "game/game_init.h"
@@ -184,6 +185,11 @@ s32 f32_find_wall_collision(f32 *xPtr, f32 *yPtr, f32 *zPtr, f32 offsetY, f32 ra
  * Find wall collisions and receive their push.
  */
 s32 find_wall_collisions(struct WallCollisionData *colData) {
+    // NoClip: nembus tembok/objek apa saja, ground (floor) tetap.
+    if (Cheats.EnableCheats && Cheats.NoClip) {
+        colData->numWalls = 0;
+        return 0;
+    }
     struct SurfaceNode *node;
     s16 cellX, cellZ;
     s32 numCollisions = 0;

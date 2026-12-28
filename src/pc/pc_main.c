@@ -258,7 +258,7 @@ void main_func(void) {
 
     // Hacks + Debug GAK KE-SAVE, balik default tiap buka game!
     // Hacks + Debug GAK KE-SAVE, balik default tiap buka game! (AMAN, sesudah configfile_load)
-    memset(&Cheats, 0, sizeof(Cheats));
+    // Hacks sekarang kesimpan di config, tidak di-reset lagi.
     g_LakituZoomDist = configZoom; // Pake zoom yang udah ke-load, jangan reset ke 800!
     g_ZoomHold = 0;
 
