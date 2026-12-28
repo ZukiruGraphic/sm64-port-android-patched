@@ -153,8 +153,16 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         else if (c == 0x3E) out[o++] = '\'';
         else if (c == 0x3F || c == 0x6E) out[o++] = '.';
         else if (c == 0x6F) out[o++] = ',';
-        else if (c == 0x5B) out[o++] = '['; // simbol input Nintendo [C]/[R]/[A]/[B]/[Z]
-        else if (c == 0x5D) out[o++] = ']';
+        // Simbol input Nintendo: glyph khusus dialog font.
+        else if (c == 0x54) { memcpy(out + o, "[A]", 3); o += 3; }
+        else if (c == 0x55) { memcpy(out + o, "[B]", 3); o += 3; }
+        else if (c == 0x56) { memcpy(out + o, "[C]", 3); o += 3; }
+        else if (c == 0x57) { memcpy(out + o, "[Z]", 3); o += 3; }
+        else if (c == 0x58) { memcpy(out + o, "[R]", 3); o += 3; }
+        else if (c == 0x50) out[o++] = '^';
+        else if (c == 0x51) out[o++] = 'v';
+        else if (c == 0x52) out[o++] = '<';
+        else if (c == 0x53) out[o++] = '>';
         else if (c == DIALOG_CHAR_SPACE) out[o++] = ' ';
         else if (c == DIALOG_CHAR_SLASH) out[o++] = '/';
         else if (c == DIALOG_CHAR_MULTI_THE) { memcpy(out + o, "the", 3); o += 3; }
@@ -165,11 +173,7 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         else if (c == 0xF4) out[o++] = '?';
         else if (c == 0x9F) out[o++] = '-';
         else if (c == 0xE6) out[o++] = ':';
-        else {
-            // Kode glyph khusus (tombol Nintendo dsb) yang belum
-            // ke-mapping: tampilkan hex-nya biar ketahuan.
-            o += snprintf(out + o, 384 - o, "[%02X]", c);
-        }
+        // kode lain yang tidak dikenal: lewati
     }
     out[o] = 0;
     gDialogLogCount++;
