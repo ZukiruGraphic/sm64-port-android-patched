@@ -1394,7 +1394,8 @@ void update_mario_geometry_inputs(struct MarioState *m) {
             m->input |= INPUT_IN_POISON_GAS;
         }
 
-    } else {
+    } else if (!Cheats.NoClip) {
+        // NoClip: lantai kosong/void tidak memicu falling death.
         level_trigger_warp(m, WARP_OP_DEATH);
     }
 }
