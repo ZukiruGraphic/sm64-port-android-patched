@@ -161,6 +161,14 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         else if (c == DIALOG_CHAR_MULTI_YOU) { memcpy(out + o, "you", 3); o += 3; }
         else if (c == DIALOG_CHAR_STAR_COUNT) {
             o += snprintf(out + o, 384 - o, "%d", gDialogVariable);
+        } else if (c == 0xF2) out[o++] = '!';
+        else if (c == 0xF4) out[o++] = '?';
+        else if (c == 0x9F) out[o++] = '-';
+        else if (c == 0xE6) out[o++] = ':';
+        else {
+            // Kode glyph khusus (tombol Nintendo dsb) yang belum
+            // ke-mapping: tampilkan hex-nya biar ketahuan.
+            o += snprintf(out + o, 384 - o, "[%02X]", c);
         }
     }
     out[o] = 0;
