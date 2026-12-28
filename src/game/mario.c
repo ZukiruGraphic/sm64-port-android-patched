@@ -1425,9 +1425,9 @@ void update_mario_inputs(struct MarioState *m) {
        menggerakkan Mario horizontal ke arah dorongan. */
     if (Cheats.MoonJump) {
         if (m->controller->buttonDown & A_BUTTON)
-            m->vel[1] = 30.0f;
+            m->vel[1] = FLY_VSPEED;
         else if (m->controller->buttonDown & B_BUTTON)
-            m->vel[1] = -30.0f;
+            m->vel[1] = -FLY_VSPEED;
         else if (m->vel[1] > 2.0f)
             m->vel[1] = 2.0f;
         else if (m->vel[1] < -2.0f)

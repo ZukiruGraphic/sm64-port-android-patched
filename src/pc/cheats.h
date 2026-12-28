@@ -21,6 +21,9 @@ struct CheatList {
    horizontal tapi tidak berlebihan. */
 #define NOCLIP_HSPEED_FACTOR 0.70f
 #define NOCLIP_VSPEED 55.0f
+/* Fly naik/turun: sedikit di atas kecepatan gerak standar
+   (~45 unit/frame, setara lari Mario). */
+#define FLY_VSPEED 50.0f
 
 extern struct CheatList Cheats;
 
