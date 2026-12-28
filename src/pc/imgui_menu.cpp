@@ -47,11 +47,7 @@ extern float configZoom; // Zoom Lakitu dari Z+ / Z- baru, bukan DPad game
 extern "C" int g_ZoomHold; // -1 = Z- tahan, 0 = diam, 1 = Z+ tahan
 static float s_lastFingerX = -1;
 static float s_camDxSmooth = 0, s_camDySmooth = 0; // filter drag, biar geser halus
-static SDL_FingerID s_camFingerId = 0;
-static SDL_FingerID s_dialogFingerId = 0;
-extern "C" void imgui_show_toast(const char *text);
-static float s_dialogAnchorY = 0.0f;
-static bool s_dialogStepped = false; // satu drag = satu halaman // Jari kamera, biar gak ketimpa jari joystick
+static SDL_FingerID s_camFingerId = 0; // Jari kamera, biar gak ketimpa jari joystick
 static float s_lastFingerY = -1;
 
 extern "C" {
@@ -168,35 +164,6 @@ void imgui_menu_process_event(void *ev) {
             return;
         }
         s_menuFingerId = 0;
-        // Drag vertikal pas dialog = scroll halaman dialog.
-        // Jalur event ini yang sama dengan drag kamera (pasti jalan).
-        { extern int g_cutsceneTouchDialog;
-          extern int imgui_cutscene_active(void);
-          extern int dialog_touch_scroll(int dir);
-          if (g_cutsceneTouchDialog && imgui_cutscene_active()) {
-              if (event->type == SDL_FINGERDOWN) {
-                  s_dialogFingerId = event->tfinger.fingerId;
-                  s_dialogAnchorY = event->tfinger.y;
-                  s_dialogStepped = false;
-              } else if (event->type == SDL_FINGERMOTION
-                         && event->tfinger.fingerId == s_dialogFingerId) {
-                  float dy = event->tfinger.y - s_dialogAnchorY;
-                  if (!s_dialogStepped && (dy > 0.06f || dy < -0.06f)) {
-                      s_dialogStepped = true;
-                      int back = dialog_touch_scroll(dy > 0 ? 1 : -1);
-                      s_dialogAnchorY = event->tfinger.y;
-                      if (back >= 0) {
-                          char buf[64];
-                          if (back > 0) snprintf(buf, sizeof(buf), "Dialog: %d halaman sebelumnya", back);
-                          else snprintf(buf, sizeof(buf), "Dialog: halaman sekarang");
-                          imgui_show_toast(buf);
-                      }
-                  }
-              } else if (event->type == SDL_FINGERUP
-                         && event->tfinger.fingerId == s_dialogFingerId) {
-                  s_dialogFingerId = 0;
-              }
-          } }
         io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
         if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
         if (event->type == SDL_FINGERUP) io.MouseDown[0] = false;
@@ -208,11 +175,7 @@ void imgui_menu_process_event(void *ev) {
         else if (event->type == SDL_FINGERDOWN) {
             // Block 40% kiri buat joystick + bedain jari pake fingerId
             // Kalo jari kamera udah ada, jangan timpa sama jari joystick / jari kedua
-            // Pas dialog drag = scroll teks dialog, bukan kamera.
-            extern int g_cutsceneTouchDialog;
-            extern int imgui_cutscene_active(void);
-            if (io.WantCaptureMouse || event->tfinger.x < 0.4f || s_camFingerId != 0
-                || (g_cutsceneTouchDialog && imgui_cutscene_active())) {
+            if (io.WantCaptureMouse || event->tfinger.x < 0.4f || s_camFingerId != 0) {
                 // Bukan jari kamera, biarin
             } else {
                 s_camFingerId = event->tfinger.fingerId;

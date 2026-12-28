@@ -108,8 +108,6 @@ int imgui_cutscene_active(void) {
         && gGlobalTimer - g_cutsceneTouchFrame <= 10;
 }
 static float s_tapStartX = 0.0f, s_tapStartY = 0.0f;
-static float s_dialogScrollAnchorY = 0.0f;
-static int s_tapDragged = 0;
 static u32 s_tapStartFrame = 0;
 static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
     *x = CORRECT_TOUCH_X(event->x) / 4.0f - 160.0f;
@@ -173,8 +171,6 @@ void touch_down(struct TouchEvent* event) {
           s_tapFinger = event->touchID;
           s_tapStartX = event->x;
           s_tapStartY = event->y;
-          s_dialogScrollAnchorY = event->y;
-          s_tapDragged = 0;
           s_tapStartFrame = gGlobalTimer;
           if (event->x < 0.4f && s_moveFinger == 0 && !imgui_cutscene_active()) {
               s_moveFinger = event->touchID;
@@ -201,14 +197,7 @@ void touch_motion(struct TouchEvent* event) {
         if (_dx * _dx + _dy * _dy > 0.03f * 0.03f) {
             s_skipButtonPulse = 0;
             s_skipArmUntil = 0;
-            s_tapDragged = 1;
         }
-        // Drag vertikal = scroll dialog: ke bawah baca halaman
-        // sebelumnya, ke atas balik ke halaman yang lebih baru.
-        { extern void dialog_touch_scroll(int dir);
-          float _sdy = event->y - s_dialogScrollAnchorY;
-          if (_sdy > 0.06f) { dialog_touch_scroll(1); s_dialogScrollAnchorY = event->y; }
-          else if (_sdy < -0.06f) { dialog_touch_scroll(-1); s_dialogScrollAnchorY = event->y; } }
     }
     // Menu ImGui kebuka: batalkan jari move yang lagi jalan, sentuhan
     // menu tidak boleh bocor jadi gerak Mario.
@@ -299,8 +288,7 @@ void touch_up(struct TouchEvent* event) {
         float dy = event->y - s_tapStartY;
         s_tapFinger = 0;
         // Tap singkat (bukan drag gerak/kamera) pas cutscene/dialog:
-        if (!s_tapDragged
-            && dx * dx + dy * dy < 0.03f * 0.03f
+        if (dx * dx + dy * dy < 0.03f * 0.03f
             && gGlobalTimer - s_tapStartFrame <= 20
             && g_cutsceneTouchSkippable
             && gGlobalTimer - g_cutsceneTouchFrame <= 10) {

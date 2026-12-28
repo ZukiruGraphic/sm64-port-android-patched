@@ -110,35 +110,6 @@ s8 gDialogBoxType = DIALOG_TYPE_ROTATE;
 s16 gDialogID = -1;
 s16 gLastDialogPageStrPos = 0;
 s16 gDialogTextPos = 0;
-// Scrollback dialog cara snapshot: tiap teks dialog yang tampil
-// disimpan (dialogID + posisi teksnya), TIDAK dihapus pas lanjut
-// ke dialog/halaman berikutnya. Simpanan baru dihapus pas event
-// dialog ditutup. Drag vertikal = baca simpanan sebelumnya.
-static s16 sDialogSnapID[64];
-static s16 sDialogSnapPos[64];
-static s32 sDialogSnapCount = 0;
-static s32 sDialogScrollback = 0; // berapa halaman ke belakang
-static s32 sDialogScrollAnim = 0; // frame animasi geser teks
-static s32 sDialogScrollDir = 0;  // 1 = mundur (teks turun), -1 = maju (teks naik)
-s32 dialog_touch_scroll(s32 dir) {
-    // Kolom dialog belum muncul (OPENING/CLOSING): abaikan total,
-    // tidak ada toast/suara/animasi sebelum dialognya tampil.
-    if (gDialogBoxState != DIALOG_STATE_VERTICAL) return -1;
-    s32 _old = sDialogScrollback;
-    sDialogScrollback += dir;
-    if (sDialogScrollback < 0) sDialogScrollback = 0;
-    if (sDialogScrollback > 63) sDialogScrollback = 63;
-    if (sDialogScrollback != _old) {
-        sDialogScrollAnim = 8;
-        sDialogScrollDir = dir;
-        play_sound(SOUND_MENU_MESSAGE_NEXT_PAGE, gDefaultSoundArgs);
-    }
-    return sDialogScrollback;
-}
-static void dialog_snapshot_clear(void) {
-    sDialogSnapCount = 0;
-    sDialogScrollback = 0;
-}
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
 #endif
@@ -1009,7 +980,6 @@ void reset_dialog_render_state(void) {
     gDialogBoxScale = 19.0f;
     gDialogBoxOpenTimer = 90.0f;
     gDialogBoxState = DIALOG_STATE_OPENING;
-    dialog_snapshot_clear(); // event dialog ditutup: simpanan dihapus
     gDialogID = -1;
     gDialogTextPos = 0;
     gLastDialogResponse = 0;
@@ -1836,13 +1806,7 @@ void render_dialog_entries(void) {
         case DIALOG_STATE_VERTICAL:
             gDialogBoxOpenTimer = 0.0f;
 
-            if (sDialogScrollback > 0
-                && ((gPlayer3Controller->buttonPressed & A_BUTTON)
-                    || (gPlayer3Controller->buttonPressed & B_BUTTON))) {
-                // Tap pas scrollback = maju SATU halaman dari posisi
-                // scrollback, bukan balik halaman pertama / lompat.
-                dialog_touch_scroll(-1);
-            } else if ((gPlayer3Controller->buttonPressed & A_BUTTON)
+            if ((gPlayer3Controller->buttonPressed & A_BUTTON)
                 || (gPlayer3Controller->buttonPressed & B_BUTTON)) {
                 if (gLastDialogPageStrPos == -1) {
                     handle_special_dialog_text(gDialogID);
@@ -1860,7 +1824,6 @@ void render_dialog_entries(void) {
             gDialogScrollOffsetY += dialog->linesPerBox * 2;
 
             if (gDialogScrollOffsetY >= dialog->linesPerBox * DIAG_VAL1) {
-                sDialogScrollback = 0;
                 gDialogTextPos = gLastDialogPageStrPos;
                 gDialogBoxState = DIALOG_STATE_VERTICAL;
                 gDialogScrollOffsetY = 0;
@@ -1887,7 +1850,6 @@ void render_dialog_entries(void) {
             if (gDialogBoxOpenTimer == DEFAULT_DIALOG_BOX_ANGLE) {
                 gDialogBoxState = DIALOG_STATE_OPENING;
                 gDialogID = -1;
-                dialog_snapshot_clear(); // event dialog ditutup
                 gDialogTextPos = 0;
                 gLastDialogResponse = 0;
                 gLastDialogPageStrPos = 0;
@@ -1911,56 +1873,11 @@ void render_dialog_entries(void) {
                   SCREEN_WIDTH,
                   ensure_nonnegative(240 + ((dialog->linesPerBox * 80) / DIAG_VAL4) - dialog->width));
 #endif
-    {
-        s16 _savedTextPos = gDialogTextPos;
-        s16 _savedLastPage = gLastDialogPageStrPos;
-        s32 _scrollbackRender = 0;
-        struct DialogEntry *_renderDialog = dialog;
-        // Simpan teks yang lagi tampil (sekali per halaman/dialog).
-        if (gDialogBoxState == DIALOG_STATE_VERTICAL) {
-            if (sDialogSnapCount == 0
-                || sDialogSnapID[sDialogSnapCount - 1] != gDialogID
-                || sDialogSnapPos[sDialogSnapCount - 1] != gDialogTextPos) {
-                if (sDialogSnapCount < 64) {
-                    sDialogSnapID[sDialogSnapCount] = gDialogID;
-                    sDialogSnapPos[sDialogSnapCount] = gDialogTextPos;
-                    sDialogSnapCount++;
-                }
-            }
-        }
-        if (sDialogScrollback > 0 && gDialogBoxState == DIALOG_STATE_VERTICAL
-            && sDialogSnapCount > 0) {
-            if (sDialogScrollback > sDialogSnapCount - 1)
-                sDialogScrollback = sDialogSnapCount - 1;
-            if (sDialogScrollback > 0) {
-                s32 _idx = sDialogSnapCount - 1 - sDialogScrollback;
-                _scrollbackRender = 1;
-                gDialogTextPos = sDialogSnapPos[_idx];
-                _renderDialog = segmented_to_virtual(
-                    dialogTable[sDialogSnapID[_idx]]);
-            }
-        }
-        if (sDialogScrollAnim > 0) {
-            // Mundur: teks turun dari atas. Maju: teks naik dari bawah.
-            f32 _off = (f32) sDialogScrollAnim * 12.0f
-                     * (sDialogScrollDir > 0 ? 1.0f : -1.0f);
-            create_dl_translation_matrix(MENU_MTX_NOPUSH, 0, _off, 0);
-            sDialogScrollAnim--;
-        }
 #if defined(VERSION_JP) || defined(VERSION_SH)
-        handle_dialog_text_and_pages(0, _renderDialog);
+    handle_dialog_text_and_pages(0, dialog);
 #else
-        handle_dialog_text_and_pages(0, _renderDialog, lowerBound);
+    handle_dialog_text_and_pages(0, dialog, lowerBound);
 #endif
-        // Restore CUMA pas render scrollback. Render normal harus
-        // biarin handle_dialog_text_and_pages update
-        // gLastDialogPageStrPos, kalo di-restore tiap frame dialog
-        // ngeloop balik ke halaman pertama pas diklik.
-        if (_scrollbackRender) {
-            gDialogTextPos = _savedTextPos;
-            gLastDialogPageStrPos = _savedLastPage;
-        }
-    }
 
     if (gLastDialogPageStrPos == -1 && gLastDialogResponse == 1) {
         render_dialog_triangle_choice();
