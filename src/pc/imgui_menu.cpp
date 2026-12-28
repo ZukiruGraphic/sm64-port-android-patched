@@ -41,7 +41,7 @@ static float sToastTimer = 0;
 extern "C" float g_camDragYaw = 0.0f;
 extern "C" void touchscreen_set_held(int button, int down);
 extern "C" int gameplay_active(void);
-static SDL_FingerID s_actFinger[3] = {0, 0, 0};
+static SDL_FingerID s_actFinger[3] = {(SDL_FingerID)-1, (SDL_FingerID)-1, (SDL_FingerID)-1}; // ID jari pertama bisa 0!
 static const int kActMask[3] = {0x8000, 0x4000, 0x2000};
 static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r);
 extern "C" float g_camDragPitch = 0.0f;
@@ -244,9 +244,14 @@ void imgui_menu_process_event(void *ev) {
                       touchscreen_set_held(kActMask[i], 1);
                       return;
                   }
-                  if (event->type == SDL_FINGERUP && s_actFinger[i] == event->tfinger.fingerId) {
-                      s_actFinger[i] = 0;
-                      touchscreen_set_held(kActMask[i], 0);
+                  if (s_actFinger[i] == event->tfinger.fingerId) {
+                      // Jari tombol dikonsumsi total: tidak jadi kamera.
+                      // Geser keluar tombol = lepas, tidak ke-hold.
+                      if (event->type == SDL_FINGERUP
+                          || ddx * ddx + ddy * ddy > r * r * 1.96f) {
+                          s_actFinger[i] = (SDL_FingerID)-1;
+                          touchscreen_set_held(kActMask[i], 0);
+                      }
                       return;
                   }
               }
@@ -1185,7 +1190,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             for (int i = 0; i < 3; i++) {
                 ImVec2 c; float r;
                 action_button_pos(io.DisplaySize, i, &c, &r);
-                bool down = s_actFinger[i] != 0;
+                bool down = s_actFinger[i] != (SDL_FingerID)-1;
                 dl->AddCircleFilled(c, r, down ? IM_COL32(90, 170, 255, 200) : IM_COL32(20, 30, 50, 150), 48);
                 dl->AddCircle(c, r, IM_COL32(140, 190, 240, 255), 48, 3.0f);
                 ImVec2 ts = ImGui::CalcTextSize(labels[i]);
