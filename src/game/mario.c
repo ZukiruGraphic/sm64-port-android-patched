@@ -1439,8 +1439,9 @@ void update_mario_inputs(struct MarioState *m) {
     if (Cheats.NoClip) {
         // Bypass void/warp reset: action kematian/cutscene
         // dipaksa balik freefall, health dijaga penuh.
-        if ((m->action & ACT_GROUP_MASK) == ACT_GROUP_CUTSCENE
-            || (m->action & ACT_GROUP_MASK) == ACT_GROUP_SUBMERGED)
+        // NoClip selalu freefall: tidak jalan di permukaan air,
+        // tidak swim, tidak cutscene.
+        if (m->action != ACT_FREEFALL)
             set_mario_action(m, ACT_FREEFALL, 0);
         m->health = 0x880;
         if (m->controller->buttonDown & A_BUTTON)
