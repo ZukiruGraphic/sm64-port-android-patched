@@ -1420,7 +1420,7 @@ void update_mario_inputs(struct MarioState *m) {
     if (Cheats.MoonJump) {
         if (m->controller->buttonDown & A_BUTTON)
             m->vel[1] = 30.0f;
-        else if (m->controller->buttonDown & Z_TRIG)
+        else if (m->controller->buttonDown & B_BUTTON)
             m->vel[1] = -30.0f;
         else if (m->vel[1] > 2.0f)
             m->vel[1] = 2.0f;
@@ -1432,6 +1432,24 @@ void update_mario_inputs(struct MarioState *m) {
         }
     }
     /*End of fly cheat */
+    /* NoClip kontrol bebas: A naik, B turun, input A/B diblokir
+       dari Mario selama hack nyala. */
+    if (Cheats.NoClip) {
+        if (m->controller->buttonDown & A_BUTTON)
+            m->vel[1] = 30.0f;
+        else if (m->controller->buttonDown & B_BUTTON)
+            m->vel[1] = -30.0f;
+        else
+            m->vel[1] = 0.0f;
+        m->controller->buttonDown &= ~(A_BUTTON | B_BUTTON);
+        m->controller->buttonPressed &= ~(A_BUTTON | B_BUTTON);
+        if (m->controller->stickMag > 8.0f) {
+            m->faceAngle[1] = m->intendedYaw;
+            m->forwardVel = m->controller->stickMag * 0.55f;
+        } else {
+            m->forwardVel = 0.0f;
+        }
+    }
 
     if (gCameraMovementFlags & CAM_MOVE_C_UP_MODE) {
         if (m->action & ACT_FLAG_ALLOW_FIRST_PERSON) {

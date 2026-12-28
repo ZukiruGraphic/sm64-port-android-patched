@@ -333,20 +333,13 @@ static s32 perform_ground_quarter_step(struct MarioState *m, Vec3f nextPos) {
 }
 
 s32 perform_ground_step(struct MarioState *m) {
-    // NoClip: Mario tanpa collider, posisi digeser langsung.
-    // Ground tetap: tidak jatuh menembus lantai.
+    // NoClip: semua collider mati (objek/wall/entity/ground/
+    // atap), posisi digeser langsung, kontrol bebas A/B.
     if (Cheats.NoClip) {
-        struct Surface *floor;
-        f32 floorHeight;
         m->pos[0] += m->vel[0];
+        m->pos[1] += m->vel[1];
         m->pos[2] += m->vel[2];
-        floorHeight = find_floor(m->pos[0], m->pos[1] + 100.0f, m->pos[2], &floor);
-        if (floor != NULL) {
-            m->floor = floor;
-            m->floorHeight = floorHeight;
-            if (m->pos[1] < floorHeight)
-                m->pos[1] = floorHeight;
-        }
+        vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return GROUND_STEP_NONE;
     }
     s32 i;
@@ -637,23 +630,11 @@ void apply_vertical_wind(struct MarioState *m) {
 }
 
 s32 perform_air_step(struct MarioState *m, u32 stepArg) {
-    // NoClip udara: tanpa collider, tembus apa saja kecuali
-    // mendarat di ground.
     if (Cheats.NoClip) {
-        struct Surface *floor;
-        f32 floorHeight;
         m->pos[0] += m->vel[0];
         m->pos[1] += m->vel[1];
         m->pos[2] += m->vel[2];
-        floorHeight = find_floor(m->pos[0], m->pos[1] + 100.0f, m->pos[2], &floor);
-        if (floor != NULL) {
-            m->floor = floor;
-            m->floorHeight = floorHeight;
-            if (m->pos[1] <= floorHeight && m->vel[1] <= 0.0f) {
-                m->pos[1] = floorHeight;
-                return AIR_STEP_LANDED;
-            }
-        }
+        vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
         return AIR_STEP_NONE;
     }
     Vec3f intendedPos;
