@@ -326,14 +326,14 @@ void render_hud_stars(void) {
         showX = 1;
     }
 
-    // Star count di samping kiri minimap lingkaran kanan atas, biar gak
-    // bentrok/ketimpa minimap (dulu di pojok kanan atas HUD_TOP_Y).
-    print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), 182, "-"); // 'Star' glyph
+    // Star count di samping kiri minimap lingkaran kanan atas, padding
+    // vertikalnya sama persis kayak Mario life count (HUD_TOP_Y).
+    print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150), HUD_TOP_Y, "-"); // 'Star' glyph
     if (showX == 1) {
-        print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) + 16, 182, "*"); // 'X' glyph
+        print_text(GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(150) + 16, HUD_TOP_Y, "*"); // 'X' glyph
     }
     print_text_fmt_int((showX * 14) + GFX_DIMENSIONS_RECT_FROM_RIGHT_EDGE(134),
-                       182, "%d", gHudDisplay.stars);
+                       HUD_TOP_Y, "%d", gHudDisplay.stars);
 }
 
 /**

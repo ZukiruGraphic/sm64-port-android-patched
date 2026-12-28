@@ -185,6 +185,12 @@ void imgui_menu_process_event(void *ev) {
     ImGui_ImplSDL2_ProcessEvent(event);
 }
 
+static float minimap_radius(ImVec2 disp) {
+    float R = disp.y * 0.16f;
+    if (R < 90.0f) R = 90.0f;
+    if (R > 190.0f) R = 190.0f;
+    return R;
+}
 static float gear_radius(ImVec2 disp) {
     float R = disp.y * 0.045f;
     if (R < 36.0f) R = 36.0f;
@@ -192,8 +198,11 @@ static float gear_radius(ImVec2 disp) {
     return R;
 }
 static ImVec2 gear_center(ImVec2 disp) {
+    // Tombol setting di bawah minimap: minimap mentok kanan atas
+    // padding 8px, gear rata kanan padding 8px, jarak 8px di bawahnya.
     float R = gear_radius(disp);
-    return ImVec2(disp.x - R - 28.0f, R + 24.0f);
+    float mapBottom = 8.0f + minimap_radius(disp) * 2.0f;
+    return ImVec2(disp.x - R - 8.0f, mapBottom + 8.0f + R);
 }
 bool imgui_wants_capture() {
     ImGuiIO &io = ImGui::GetIO();
@@ -254,10 +263,9 @@ void imgui_menu_frame() {
         float mx, my, mz, cfx, cfz, myaw;
         if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
-            float R = disp.y * 0.16f;
-            if (R < 90.0f) R = 90.0f;
-            if (R > 190.0f) R = 190.0f;
-            ImVec2 C(disp.x - R - 24.0f, R + 96.0f);
+            float R = minimap_radius(disp);
+            // Mentok kanan atas, padding 8px dari tepi kanan dan atas.
+            ImVec2 C(disp.x - R - 8.0f, R + 8.0f);
             const float WORLD_R = 5200.0f;
             float scale = R / WORLD_R;
             float rx = -cfz, rz = cfx; // kanan kamera di bidang XZ
