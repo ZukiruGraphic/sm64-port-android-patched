@@ -362,11 +362,6 @@ void imgui_menu_frame() {
     ImGui_ImplOpenGL3_NewFrame();
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
-    // Item langsung lepas pas jari diangkat: jangan nunggu klik area
-    // kosong dulu baru inputnya pindah dari item terakhir.
-    if (ImGui::IsMouseReleased(0)) {
-        ImGui::ClearActiveID();
-    }
     {
         extern int g_editButtonMode;
         extern float g_gridSize;
@@ -858,6 +853,12 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImGuiExt::DrawIconCentered(dl, center, R * 1.05f, "\xEF\x80\x93",
                                    IM_COL32(255, 255, 255, 255)); // nf-fa-gear
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
+    }
+    // Item langsung lepas pas jari diangkat, tapi HARUS sesudah semua
+    // widget memproses release frame ini (klik button kepicu pas
+    // release, kalau dibersihkan sebelum widget jalan kliknya batal).
+    if (ImGui::IsMouseReleased(0)) {
+        ImGui::ClearActiveID();
     }
     // Overlay ZU / ZD DISABLE - FORCE CLOSE PAS OPEN, DisplaySize masih 0 pas baru open + NoMove + Always bikin ImGui crash
     // Balikin ke yang udah aman: virtual P / M + ImGui menu Z+ / Z- di Tab Debug, overlay dimatiin dulu!
