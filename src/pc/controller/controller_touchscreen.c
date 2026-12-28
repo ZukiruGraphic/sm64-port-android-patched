@@ -181,6 +181,14 @@ void touch_down(struct TouchEvent* event) {
 }
 
 void touch_motion(struct TouchEvent* event) {
+    // Menu ImGui kebuka: batalkan jari move yang lagi jalan, sentuhan
+    // menu tidak boleh bocor jadi gerak Mario.
+    { extern int imgui_menu_open(void);
+      if (imgui_menu_open()) {
+          s_moveFinger = 0;
+          g_joyActive = 0;
+          return;
+      } }
     if (event->touchID == s_menuTouchFinger) {
         float mx, my;
         menu_touch_pos(event, &mx, &my);

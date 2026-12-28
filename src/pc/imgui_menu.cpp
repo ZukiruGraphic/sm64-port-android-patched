@@ -133,6 +133,7 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
     ImGui_ImplOpenGL3_Init("#version 100");
 }
 
+static SDL_FingerID s_menuFingerId = 0; // jari yang lagi megang menu ImGui
 void imgui_menu_process_event(void *ev) {
     SDL_Event *event = (SDL_Event*)ev;
     ImGuiIO &io = ImGui::GetIO();
@@ -141,14 +142,33 @@ void imgui_menu_process_event(void *ev) {
         SDL_Window *win = SDL_GetWindowFromID(event->tfinger.windowID);
         if (win) SDL_GetWindowSize(win, &w, &h);
         if (w == 0) { w = (int)io.DisplaySize.x; h = (int)io.DisplaySize.y; }
+        // Menu kebuka = SEMUA sentuhan punya menu. Jari pertama yang
+        // nekan jadi jari menu; jari lain diabaikan total biar tidak
+        // nimpa MousePos/MouseDown (scroll loncat) dan tidak bocor
+        // jadi move/camera di luar menu.
+        if (g_imgui_visible) {
+            if (event->type == SDL_FINGERDOWN && s_menuFingerId == 0)
+                s_menuFingerId = event->tfinger.fingerId;
+            if (event->tfinger.fingerId != s_menuFingerId) return;
+            io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
+            if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
+            if (event->type == SDL_FINGERUP) {
+                io.MouseDown[0] = false;
+                s_menuFingerId = 0;
+            }
+            // Kamera/move dimatikan total selama menu kebuka.
+            s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
+            g_camDragYaw = 0; g_camDragPitch = 0;
+            ImGui_ImplSDL2_ProcessEvent(event);
+            return;
+        }
+        s_menuFingerId = 0;
         io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
         if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
         if (event->type == SDL_FINGERUP) io.MouseDown[0] = false;
 
-        // Free cam: drag jari di area game = muter kamera, gak perlu tombol virtual
-        // Kamera tetep bisa digeser walau ImGui kebuka, buat debug rendering
-        // Kalo jari di atas ImGui (WantCaptureMouse), jangan jadi drag kamera, biar bisa klik menu
-        // Kalo jari di area game (walau ImGui kebuka), tetep jadi drag kamera
+        // Free cam: drag jari di area game = muter kamera, cuma pas
+        // menu ImGui TERTUTUP (menu kebuka ditangani di atas).
         extern int g_editButtonMode;
         if (g_editButtonMode) { s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1; g_camDragYaw = 0; g_camDragPitch = 0; } // BLOCK: pas edit, drag area kosong jangan jadi jari kamera
         else if (event->type == SDL_FINGERDOWN) {
@@ -227,7 +247,10 @@ bool imgui_wants_capture() {
         if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
         return false;
     }
-    return io.WantCaptureMouse || io.WantCaptureKeyboard;
+    // Menu kebuka: semua input punya menu, di mana pun jarinya.
+    // WantCaptureMouse cuma true pas hover window dan nilainya basi
+    // pas event datang, itu yang bikin input bocor ke move/camera.
+    return true;
 }
 
 void imgui_menu_toggle() { g_imgui_visible = !g_imgui_visible; }
@@ -236,6 +259,7 @@ void imgui_show_toast(const char *text) {
     sToastTimer = 3.0f;
 }
 bool imgui_menu_is_visible() { return g_imgui_visible; }
+int imgui_menu_open(void) { return g_imgui_visible ? 1 : 0; }
 
 // Hitbox tombol close (X title bar) digedein: tombol tak terlihat
 // selebar ~1.9x tinggi title bar di pojok kanan atas window, X aslinya
