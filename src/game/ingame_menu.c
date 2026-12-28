@@ -139,14 +139,23 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
             name = "Bob-omb Buddy"; icon = 6; break;
         case 17: case 116: case 128:
             name = "King Bob-omb"; icon = 7; break;
+        case 114: case 115:
+            name = "Whomp King"; icon = 0; break;
+        case 117: case 118:
+            name = "Eyerock"; icon = 0; break;
         case 5: case 6: case 7: case 9: case 31: case 41:
             name = "Koopa the Quick"; icon = 8; break;
         case 37: case 55: case 56: case 132: case 164:
             name = "Penguin"; icon = 9; break;
         case 44: case 45: name = "Hoot"; icon = 10; break;
         case 107: case 108: name = "Big Boo"; icon = 11; break;
+        case 67: case 92: case 93:
         case 119: case 120: case 121: case 163:
             name = "Bowser"; icon = 4; break;
+        case 57: case 58: case 59:
+            name = "Penguin"; icon = 9; break;
+        case 76: case 82: case 83: case 154: case 155: case 156:
+            name = "Toad"; icon = 5; break;
         case 150: case 151: case 152: case 168:
             name = "Wiggler"; icon = 12; break;
         case 109: case 110: case 111: case 153:
@@ -166,12 +175,18 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         extern const BehaviorScript bhvEndToad[];
         extern const BehaviorScript bhvBobombBuddy[];
         extern const BehaviorScript bhvBobombBuddyOpensCannon[];
+        extern const BehaviorScript bhvWhompKingBoss[];
+        extern const BehaviorScript bhvEyerokBoss[];
         if (gCutsceneFocus->behavior == bhvToadMessage
             || gCutsceneFocus->behavior == bhvEndToad) {
             name = "Toad"; icon = 5;
         } else if (gCutsceneFocus->behavior == bhvBobombBuddy
             || gCutsceneFocus->behavior == bhvBobombBuddyOpensCannon) {
             name = "Bob-omb Buddy"; icon = 6;
+        } else if (gCutsceneFocus->behavior == bhvWhompKingBoss) {
+            name = "Whomp King"; icon = 0;
+        } else if (gCutsceneFocus->behavior == bhvEyerokBoss) {
+            name = "Eyerock"; icon = 0;
         }
     }
     snprintf(gDialogLogName[gDialogLogCount], 32, "%s", name);

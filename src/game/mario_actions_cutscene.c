@@ -2640,22 +2640,25 @@ s32 mario_execute_cutscene_action(struct MarioState *m) {
           || m->action == ACT_READING_AUTOMATIC_DIALOG
           || m->action == ACT_WAITING_FOR_DIALOG
           || m->action == ACT_READING_SIGN);
-      g_cutsceneTouchSkippable = !(m->action == ACT_STANDING_DEATH
-          || m->action == ACT_QUICKSAND_DEATH || m->action == ACT_ELECTROCUTION
-          || m->action == ACT_SUFFOCATION || m->action == ACT_DEATH_ON_STOMACH
-          || m->action == ACT_DEATH_ON_BACK || m->action == ACT_EATEN_BY_BUBBA
-          || m->action == ACT_PULLING_DOOR || m->action == ACT_PUSHING_DOOR
-          || m->action == ACT_WARP_DOOR_SPAWN || m->action == ACT_EMERGE_FROM_PIPE
-          || m->action == ACT_SPAWN_SPIN_AIRBORNE || m->action == ACT_SPAWN_SPIN_LANDING
-          || m->action == ACT_EXIT_AIRBORNE || m->action == ACT_DEATH_EXIT
-          || m->action == ACT_FALLING_DEATH_EXIT || m->action == ACT_SPECIAL_EXIT_AIRBORNE
-          || m->action == ACT_SPECIAL_DEATH_EXIT || m->action == ACT_FALLING_EXIT_AIRBORNE
-          || m->action == ACT_SPAWN_NO_SPIN_AIRBORNE || m->action == ACT_SPAWN_NO_SPIN_LANDING);
+      // Skip HANYA cutscene beneran (intro/ending/jumbo star).
+      // Action lain di grup cutscene (squished/kelindes, shocked,
+      // star dance, dialog, death, pintu, warp) BUKAN cutscene:
+      // toast/arm/START skip di situ bikin animasi nyangkut.
+      g_cutsceneTouchSkippable = (m->action == ACT_INTRO_CUTSCENE
+          || m->action == ACT_END_PEACH_CUTSCENE
+          || m->action == ACT_CREDITS_CUTSCENE
+          || m->action == ACT_END_WAVING_CUTSCENE
+          || m->action == ACT_JUMBO_STAR_CUTSCENE);
       g_cutsceneTouchFrame = gGlobalTimer; }
     // SKIP CUTSCENE pake START (tombol S di touchscreen)!
     // Cutscene SM64 realtime, jadi bisa di-skip: START -> langsung ACT_IDLE + kamera balik normal + dialog ilang!
     // Jangan skip yang kematian / pintu / warp / muncul dari pipa (biar gak softlock)!
-    if ((gPlayer1Controller->buttonPressed & START_BUTTON) && m->action != ACT_STANDING_DEATH && m->action != ACT_QUICKSAND_DEATH && m->action != ACT_ELECTROCUTION && m->action != ACT_SUFFOCATION && m->action != ACT_DEATH_ON_STOMACH && m->action != ACT_DEATH_ON_BACK && m->action != ACT_EATEN_BY_BUBBA && m->action != ACT_PULLING_DOOR && m->action != ACT_PUSHING_DOOR && m->action != ACT_WARP_DOOR_SPAWN && m->action != ACT_EMERGE_FROM_PIPE && m->action != ACT_SPAWN_SPIN_AIRBORNE && m->action != ACT_SPAWN_SPIN_LANDING && m->action != ACT_EXIT_AIRBORNE && m->action != ACT_DEATH_EXIT && m->action != ACT_FALLING_DEATH_EXIT && m->action != ACT_SPECIAL_EXIT_AIRBORNE && m->action != ACT_SPECIAL_DEATH_EXIT && m->action != ACT_FALLING_EXIT_AIRBORNE && m->action != ACT_SPAWN_NO_SPIN_AIRBORNE && m->action != ACT_SPAWN_NO_SPIN_LANDING && m->action != ACT_READING_NPC_DIALOG && m->action != ACT_READING_AUTOMATIC_DIALOG && m->action != ACT_WAITING_FOR_DIALOG && m->action != ACT_READING_SIGN) { // Dialog Lakitu / Toad / Sign JANGAN di-skip START, biar Lakitu bisa pergi + dialog muncul!
+    if ((gPlayer1Controller->buttonPressed & START_BUTTON)
+        && (m->action == ACT_INTRO_CUTSCENE
+            || m->action == ACT_END_PEACH_CUTSCENE
+            || m->action == ACT_CREDITS_CUTSCENE
+            || m->action == ACT_END_WAVING_CUTSCENE
+            || m->action == ACT_JUMBO_STAR_CUTSCENE)) { // Dialog Lakitu / Toad / Sign JANGAN di-skip START, biar Lakitu bisa pergi + dialog muncul!
         // SKIP = BERSIHIN SEMUA! Surat + Peach + Timeout! Jangan takut ke-STOP, soalnya kita langsung set ACT_IDLE + cutscene=0 di bawah!
         // Dulu JANGAN reset dialog pas Intro (biar surat bisa muncul), tapi pas di-SKIP harus di-reset, biar surat gak nempel di gameplay!
         if (get_dialog_id() >= 0) { reset_dialog_render_state(); }
