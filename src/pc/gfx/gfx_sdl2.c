@@ -329,11 +329,14 @@ static void gfx_sdl_main_loop(void (*run_one_game_iter)(void)) {
 }
 
 static void gfx_sdl_get_dimensions(uint32_t *width, uint32_t *height) {
-    { int dw = 0, dh = 0; SDL_GL_GetDrawableSize(wnd, &dw, &dh); if (dw > 0 && dh > 0) { g_sdlWinW = dw; g_sdlWinH = dh; } }
-    int w, h;
-    SDL_GetWindowSize(wnd, &w, &h);
-    if (width) *width = w;
-    if (height) *height = h;
+    // Dimensi = drawable size device beneran (resolusi asli layar),
+    // BUKAN ukuran window logis yang bisa lebih rendah (640x480).
+    // 100% resolution scale = native device, tidak di-cap di bawahnya.
+    int dw = 0, dh = 0;
+    SDL_GL_GetDrawableSize(wnd, &dw, &dh);
+    if (dw > 0 && dh > 0) { g_sdlWinW = dw; g_sdlWinH = dh; }
+    if (width) *width = (uint32_t)g_sdlWinW;
+    if (height) *height = (uint32_t)g_sdlWinH;
 }
 
 static int translate_scancode(int scancode) {

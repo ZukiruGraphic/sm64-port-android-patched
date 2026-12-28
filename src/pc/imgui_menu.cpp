@@ -294,6 +294,38 @@ struct DragScrollState {
     float target = -1.0f; // -1 = belum sync
     float vel = 0.0f;     // px/detik
 };
+// Rect slider frame sebelumnya: drag yang mulai di atas slider
+// dikunci ke slider kayak scrollbar, keluar area slider pun tetap
+// slider yang pegang gestur, tidak tabrakan scroll menu.
+static ImVec2 s_sliderRectMin[64], s_sliderRectMax[64];
+static int s_sliderRectCount = 0;
+static ImVec2 s_sliderRectMinCur[64], s_sliderRectMaxCur[64];
+static int s_sliderRectCountCur = 0;
+static void register_slider_rect(void) {
+    if (s_sliderRectCountCur >= 64) return;
+    s_sliderRectMinCur[s_sliderRectCountCur] = ImGui::GetItemRectMin();
+    s_sliderRectMaxCur[s_sliderRectCountCur] = ImGui::GetItemRectMax();
+    s_sliderRectCountCur++;
+}
+static bool point_in_slider(ImVec2 mp) {
+    for (int i = 0; i < s_sliderRectCount; i++) {
+        if (mp.x >= s_sliderRectMin[i].x && mp.x <= s_sliderRectMax[i].x
+            && mp.y >= s_sliderRectMin[i].y && mp.y <= s_sliderRectMax[i].y)
+            return true;
+    }
+    return false;
+}
+static bool slider_float(const char *label, float *v, float mn, float mx,
+                         const char *fmt = "%.3f") {
+    bool r = ImGui::SliderFloat(label, v, mn, mx, fmt);
+    register_slider_rect();
+    return r;
+}
+static bool slider_int(const char *label, int *v, int mn, int mx) {
+    bool r = ImGui::SliderInt(label, v, mn, mx);
+    register_slider_rect();
+    return r;
+}
 static void drag_scroll_lerp(DragScrollState &st, bool blocked) {
     ImVec2 wp = ImGui::GetWindowPos();
     ImVec2 ws = ImGui::GetWindowSize();
@@ -317,7 +349,7 @@ static void drag_scroll_lerp(DragScrollState &st, bool blocked) {
         // Kandidat scroll dicatat di mana pun di isi window, termasuk
         // di atas item: klik biasa tetap kepicu kalau jari diangkat
         // sebelum lewat touch slop.
-        st.pending = inContent;
+        st.pending = inContent && !point_in_slider(mp);
         st.dragging = false;
         st.startX = mp.x;
         st.startY = mp.y;
@@ -637,7 +669,7 @@ void imgui_menu_frame() {
             ImGui::Separator();
             ImGui::Text("Zoom");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderFloat("##zoomLakitu", &g_LakituZoomDist, 200.0f, 2000.0f, "%.0f")) { configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save zoom!
+            if (slider_float("##zoomLakitu", &g_LakituZoomDist, 200.0f, 2000.0f, "%.0f")) { configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save zoom!
             float halfBtn = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
             if (ImGui::Button("Z+ (Zoom In)", ImVec2(halfBtn, 0))) { g_LakituZoomDist -= 50.0f; if (g_LakituZoomDist < 200.0f) g_LakituZoomDist = 200.0f; configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save!
             if (ImGui::IsItemActive()) { g_ZoomHold = 1; }
@@ -646,9 +678,14 @@ void imgui_menu_frame() {
             if (ImGui::IsItemActive()) { g_ZoomHold = -1; }
             ImGui::Separator();
             ImGui::Text("Resolution");
+            { extern int g_sdlWinW, g_sdlWinH; extern unsigned int g_resolutionScale;
+              int sc = (int)g_resolutionScale; if (sc < 10) sc = 10; if (sc > 100) sc = 100;
+              ImGui::TextWrapped("Render game %dx%d dari native %dx%d (%d%%). UI/menu/HUD tetap cap 90%% layar.",
+                                 g_sdlWinW * sc / 100, g_sdlWinH * sc / 100,
+                                 g_sdlWinW, g_sdlWinH, sc); }
             ImGui::SetNextItemWidth(-1);
             static float s_resScale = -1.0f; if (s_resScale < 0) { extern unsigned int g_resolutionScale; s_resScale = (float)g_resolutionScale; } // SYNC: slider ngikutin yang ke-save, bukan selalu 100
-            if (ImGui::SliderFloat("##resScale", &s_resScale, 10.0f, 100.0f, "%.0f%%")) {
+            if (slider_float("##resScale", &s_resScale, 10.0f, 100.0f, "%.0f%%")) {
                 // Step 5% - bulatin ke kelipatan 5
                 s_resScale = (float)((int)(s_resScale / 5.0f + 0.5f) * 5);
                 if (s_resScale < 10.0f) s_resScale = 10.0f;
@@ -748,43 +785,43 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             int tmpEnv = (int)configEnvVolume;
             ImGui::Text("Master Volume");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderInt("##master", &tmpMaster, 0, 128)) { configMasterVolume = (unsigned int)tmpMaster; configfile_save(configfile_name()); }
+            if (slider_int("##master", &tmpMaster, 0, 128)) { configMasterVolume = (unsigned int)tmpMaster; configfile_save(configfile_name()); }
             ImGui::Text("Music Volume");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderInt("##music", &tmpMusic, 0, 128)) { configMusicVolume = (unsigned int)tmpMusic; configfile_save(configfile_name()); }
+            if (slider_int("##music", &tmpMusic, 0, 128)) { configMusicVolume = (unsigned int)tmpMusic; configfile_save(configfile_name()); }
             ImGui::Text("SFX Volume");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderInt("##sfx", &tmpSfx, 0, 128)) { configSfxVolume = (unsigned int)tmpSfx; configfile_save(configfile_name()); }
+            if (slider_int("##sfx", &tmpSfx, 0, 128)) { configSfxVolume = (unsigned int)tmpSfx; configfile_save(configfile_name()); }
             ImGui::Text("Env Volume");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderInt("##env", &tmpEnv, 0, 128)) { configEnvVolume = (unsigned int)tmpEnv; configfile_save(configfile_name()); }
+            if (slider_int("##env", &tmpEnv, 0, 128)) { configEnvVolume = (unsigned int)tmpEnv; configfile_save(configfile_name()); }
         } else if (g_tab == 2) {
             ImGui::Text("Joystick");
             ImGui::Separator();
             { extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
               ImGui::Text("Ukuran Joystick"); ImGui::SetNextItemWidth(-1);
-              if (ImGui::SliderFloat("##joySize", &configJoySize, 0.5f, 2.0f, "%.2f")) configfile_save(configfile_name());
+              if (slider_float("##joySize", &configJoySize, 0.5f, 2.0f, "%.2f")) configfile_save(configfile_name());
               ImGui::Text("Opasitas Joystick"); ImGui::SetNextItemWidth(-1);
-              if (ImGui::SliderFloat("##joyOpacity", &configJoyOpacity, 0.1f, 1.0f, "%.2f")) configfile_save(configfile_name());
+              if (slider_float("##joyOpacity", &configJoyOpacity, 0.1f, 1.0f, "%.2f")) configfile_save(configfile_name());
               ImGui::Text("Posisi Joystick X (offset)"); ImGui::SetNextItemWidth(-1);
-              if (ImGui::SliderFloat("##joyOffX", &configJoyOffsetX, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name());
+              if (slider_float("##joyOffX", &configJoyOffsetX, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name());
               ImGui::Text("Posisi Joystick Y (offset)"); ImGui::SetNextItemWidth(-1);
-              if (ImGui::SliderFloat("##joyOffY", &configJoyOffsetY, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name()); }
+              if (slider_float("##joyOffY", &configJoyOffsetY, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name()); }
             ImGui::Separator();
             ImGui::Text("Control - Camera Sensitivity");
             ImGui::Separator();
             ImGui::Text("Horizontal Sensitivity");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderFloat("##sensH", &configSensH, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
+            if (slider_float("##sensH", &configSensH, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
             ImGui::Text("Vertical Sensitivity");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderFloat("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
+            if (slider_float("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
             ImGui::TextWrapped("Default 1.0 = 18000 / 9000, Max 5.0");
             ImGui::Separator();
             ImGui::Text("Analog Stick Sensitivity");
             ImGui::SetNextItemWidth(-1);
             float analogSens = configAnalogSens;
-            if (ImGui::SliderFloat("##analogSens", &configAnalogSens, 0.5f, 3.0f, "%.1f")) { configfile_save(configfile_name()); }
+            if (slider_float("##analogSens", &configAnalogSens, 0.5f, 3.0f, "%.1f")) { configfile_save(configfile_name()); }
             ImGui::Text("Invert Camera Y");
             bool invertY = configInvertY != 0;
             if (ImGui::Checkbox("Invert Y", &invertY)) { configInvertY = invertY ? 1 : 0; configfile_save(configfile_name()); }
@@ -793,11 +830,11 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::SetNextItemWidth(-1);
             static float touchScale = 1.0f;
             ImGui::Text("Size");
-            if (ImGui::SliderFloat("##touchScale", &touchScale, 0.5f, 1.5f, "%.1f")) { configfile_save(configfile_name()); }
+            if (slider_float("##touchScale", &touchScale, 0.5f, 1.5f, "%.1f")) { configfile_save(configfile_name()); }
             ImGui::SetNextItemWidth(-1);
             static float touchAlpha = 1.0f;
             ImGui::Text("Opacity");
-            if (ImGui::SliderFloat("##touchAlpha", &touchAlpha, 0.3f, 1.0f, "%.1f")) { configfile_save(configfile_name()); }
+            if (slider_float("##touchAlpha", &touchAlpha, 0.3f, 1.0f, "%.1f")) { configfile_save(configfile_name()); }
             ImGui::Text("1.0 = normal");
             ImGui::Separator();
             ImGui::Text("Edit Button Position");
@@ -820,7 +857,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::SetNextItemWidth(-1);
             {
                 float gridSize = g_gridSize;
-                if (ImGui::SliderFloat("##gridSize", &gridSize, 10.0f, 100.0f, "%.0f")) { g_gridSize = gridSize; configfile_save(configfile_name()); }
+                if (slider_float("##gridSize", &gridSize, 10.0f, 100.0f, "%.0f")) { g_gridSize = gridSize; configfile_save(configfile_name()); }
             }
             ImGui::Text("Show Center Lines");
             {
@@ -883,6 +920,13 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
     if (ImGui::IsMouseReleased(0)) {
         ImGui::ClearActiveID();
     }
+    // Rect slider frame ini jadi acuan klik frame berikutnya.
+    s_sliderRectCount = s_sliderRectCountCur;
+    for (int i = 0; i < s_sliderRectCount; i++) {
+        s_sliderRectMin[i] = s_sliderRectMinCur[i];
+        s_sliderRectMax[i] = s_sliderRectMaxCur[i];
+    }
+    s_sliderRectCountCur = 0;
     // Overlay ZU / ZD DISABLE - FORCE CLOSE PAS OPEN, DisplaySize masih 0 pas baru open + NoMove + Always bikin ImGui crash
     // Balikin ke yang udah aman: virtual P / M + ImGui menu Z+ / Z- di Tab Debug, overlay dimatiin dulu!
     ImGui::Render();

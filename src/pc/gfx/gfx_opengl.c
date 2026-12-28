@@ -617,13 +617,20 @@ static void gfx_opengl_set_zmode_decal(bool zmode_decal) {
     }
 }
 
+// Skala viewport/scissor ke target render aktif: 1.0 pas langsung ke
+// layar (100%), rw/winW pas render ke FBO resolusi lebih rendah.
+// Tanpa ini viewport game tetap ukuran native di dalam FBO kecil:
+// gambar kepotong dan resolution scale tidak berdampak beneran.
+static float s_vpScaleX = 1.0f, s_vpScaleY = 1.0f;
 static void gfx_opengl_set_viewport(int x, int y, int width, int height) {
-    glViewport(x, y, width, height);
+    glViewport((int)(x * s_vpScaleX), (int)(y * s_vpScaleY),
+               (int)(width * s_vpScaleX), (int)(height * s_vpScaleY));
 }
 
 
 static void gfx_opengl_set_scissor(int x, int y, int width, int height) {
-    glScissor(x, y, width, height);
+    glScissor((int)(x * s_vpScaleX), (int)(y * s_vpScaleY),
+              (int)(width * s_vpScaleX), (int)(height * s_vpScaleY));
 }
 
 
@@ -1391,27 +1398,31 @@ static void gfx_opengl_start_frame(void) {
     int sc = (int)g_resolutionScale;
     if (sc < 10) sc = 10;
     if (sc > 100) sc = 100;
-    // tanpa shader + scale 100%: langsung ke layar, hemat 1 FBO resolve + 1 blit full-screen
+    // tanpa shader + scale 100%: langsung ke layar native device,
+    // hemat 1 FBO resolve + 1 blit full-screen
     s_directScreen = (sc >= 100 && post_enabled_count() == 0);
     if (s_directScreen) {
         glBindFramebuffer(GL_FRAMEBUFFER, 0);
         g_inResFBO = 0;
+        s_vpScaleX = 1.0f; s_vpScaleY = 1.0f;
         glViewport(0, 0, s_winW, s_winH);
     } else if (sc < 100) {
-        float eff_f = 100.0f * powf(0.005f, (100.0f - (float)sc) / 90.0f);
-        if (eff_f < 0.5f) eff_f = 0.5f;
-        int eff = (int)eff_f;
-        int rw = (int)(s_winW * eff_f / 100.0f);
-        int rh = (int)(s_winH * eff_f / 100.0f);
+        // Scale LINEAR beneran: 90% = 90% tiap sisi native, 50% =
+        // setengah. Kurva eksponensial lama (95%->74%, 50%->5%)
+        // bikin setting-nya bohong dan gambar hancur.
+        int rw = s_winW * sc / 100;
+        int rh = s_winH * sc / 100;
         if (rw < 1) rw = 1;
         if (rh < 1) rh = 1;
-        if (!s_resFBO || s_resW != rw || s_resH != rh || s_resScaleLast != eff ||
+        if (!s_resFBO || s_resW != rw || s_resH != rh || s_resScaleLast != sc ||
             s_scalingFilterLast != (int)configScalingFiltering) {
             res_create_fbo(rw, rh);
-            s_resScaleLast = eff;
+            s_resScaleLast = sc;
             s_scalingFilterLast = (int)configScalingFiltering;
         }
         glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1;
+        s_vpScaleX = (float)rw / (float)s_winW;
+        s_vpScaleY = (float)rh / (float)s_winH;
         glViewport(0, 0, rw, rh);
     } else {
         int rw = s_winW, rh = s_winH;
@@ -1424,6 +1435,7 @@ static void gfx_opengl_start_frame(void) {
             s_scalingFilterLast = (int)configScalingFiltering;
         }
         glBindFramebuffer(GL_FRAMEBUFFER, s_resFBO); g_inResFBO = 1;
+        s_vpScaleX = 1.0f; s_vpScaleY = 1.0f;
         glViewport(0, 0, rw, rh);
     }
     glDisable(GL_SCISSOR_TEST);
