@@ -1277,17 +1277,21 @@ void debug_print_speed_action_normal(struct MarioState *m) {
  * Update the button inputs for Mario.
  */
 void update_mario_button_inputs(struct MarioState *m) {
-    if (m->controller->buttonPressed & A_BUTTON) {
+    // NoClip: A/B native dimatikan total dari Mario (A cuma naik,
+    // B cuma turun). Jangan petakan ke m->input sama sekali, kalau
+    // tidak act_freefall membaca INPUT_B_PRESSED lalu masuk ACT_DIVE
+    // (animasi + suara dash) tiap B ditekan/ditahan.
+    if (!Cheats.NoClip && (m->controller->buttonPressed & A_BUTTON)) {
         m->input |= INPUT_A_PRESSED;
     }
 
-    if (m->controller->buttonDown & A_BUTTON) {
+    if (!Cheats.NoClip && (m->controller->buttonDown & A_BUTTON)) {
         m->input |= INPUT_A_DOWN;
     }
 
     // Don't update for these buttons if squished.
     if (m->squishTimer == 0) {
-        if (m->controller->buttonPressed & B_BUTTON) {
+        if (!Cheats.NoClip && (m->controller->buttonPressed & B_BUTTON)) {
             m->input |= INPUT_B_PRESSED;
         }
 
@@ -1443,6 +1447,7 @@ void update_mario_inputs(struct MarioState *m) {
         // tidak swim, tidak cutscene.
         if (m->action != ACT_FREEFALL)
             set_mario_action(m, ACT_FREEFALL, 0);
+        m->faceAngle[0] = 0;
         m->health = 0x880;
         if (m->controller->buttonDown & A_BUTTON)
             m->vel[1] = 30.0f;
@@ -1451,8 +1456,15 @@ void update_mario_inputs(struct MarioState *m) {
         else
             m->vel[1] = 0.0f;
         g_noclipVy = m->vel[1];
-        m->controller->buttonDown &= ~(A_BUTTON | B_BUTTON);
-        m->controller->buttonPressed &= ~(A_BUTTON | B_BUTTON);
+        // JANGAN hapus A/B dari controller->buttonDown/buttonPressed:
+        // buttonDown dipakai read_controllers sebagai state frame
+        // sebelumnya, menghapusnya bikin tombol yang ditahan terbaca
+        // sebagai tekanan baru tiap frame (spam dive/dash). Blokirnya
+        // cukup di m->input (update_mario_button_inputs + baris ini),
+        // animasi tetap freefall/fall selama NoClip nyala.
+        m->input &= ~(INPUT_A_PRESSED | INPUT_A_DOWN | INPUT_B_PRESSED);
+        m->framesSinceA = 0xFF;
+        m->framesSinceB = 0xFF;
         if (m->controller->stickMag > 8.0f) {
             m->faceAngle[1] = m->intendedYaw;
             m->forwardVel = m->controller->stickMag * 0.55f;
