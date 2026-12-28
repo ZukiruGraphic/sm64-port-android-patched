@@ -164,6 +164,36 @@ public class sm64portActivity extends SDLActivity {
     }
 
     @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        // v4.1.5: earliest possible. Fast path (shouldStartSDL) bypasses
+        // startGame(), where the handler used to be installed, so Java
+        // crashes on the normal launch path wrote nothing.
+        installCrashLogHandler();
+        writeBreadcrumb("activity-onCreate");
+        super.onCreate(savedInstanceState);
+    }
+
+    private void writeBreadcrumb(String stage) {
+        String line = "breadcrumb version=4.1.5 stage=" + stage
+            + " device=" + Build.MANUFACTURER + " " + Build.MODEL
+            + " android=" + Build.VERSION.RELEASE + " sdk=" + Build.VERSION.SDK_INT
+            + " time=" + System.currentTimeMillis() + "\n";
+        for (File dir : new File[]{publicDir(), getFilesDir()}) {
+            try {
+                if (!dir.isDirectory()) dir.mkdirs();
+                try (FileOutputStream out = new FileOutputStream(new File(dir, "crash.log"), true)) {
+                    out.write(line.getBytes("UTF-8"));
+                    out.flush();
+                    out.getFD().sync();
+                }
+            } catch (Exception ignored) { }
+        }
+        try { Os.setenv("SM64_CRASHLOG",
+                new File(getFilesDir(), "crash.log").getAbsolutePath(), true); }
+        catch (Exception ignored) { }
+    }
+
+    @Override
     protected void onGateClosed(Bundle savedInstanceState) {
         evaluateGate();
     }
@@ -545,12 +575,15 @@ public class sm64portActivity extends SDLActivity {
 
     // v4.1.1: write Java crashes to SuperMario64/crash.log so users on
     // devices we cannot test (e.g. PowerVR) can send us the log.
+    private boolean crashHandlerInstalled;
     private void installCrashLogHandler() {
+        if (crashHandlerInstalled) return;
+        crashHandlerInstalled = true;
         final Thread.UncaughtExceptionHandler prev =
                 Thread.getDefaultUncaughtExceptionHandler();
         Thread.setDefaultUncaughtExceptionHandler((thread, err) -> {
-            try {
-                File dir = publicDir();
+            for (File dir : new File[]{publicDir(), getFilesDir()}) {
+              try {
                 if (!dir.isDirectory()) dir.mkdirs();
                 File log = new File(dir, "crash.log");
                 try (FileOutputStream out = new FileOutputStream(log, true)) {
@@ -564,8 +597,11 @@ public class sm64portActivity extends SDLActivity {
                     java.io.PrintWriter pw = new java.io.PrintWriter(out);
                     err.printStackTrace(pw);
                     pw.flush();
+                    out.flush();
+                    out.getFD().sync();
                 }
-            } catch (Exception ignored) { }
+              } catch (Exception ignored) { }
+            }
             if (prev != null) prev.uncaughtException(thread, err);
         });
     }

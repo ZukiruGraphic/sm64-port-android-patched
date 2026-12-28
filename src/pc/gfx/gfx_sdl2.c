@@ -486,14 +486,27 @@ static inline void sync_framerate_with_timer(void) {
         return;
     }
     if (now < next_deadline) {
-        /* v4.1.4: usleep overshoot di Android bisa 5-15ms, itu yang
-         * bikin worst tick 37-52ms padahal tris kecil. Tidur kasar
-         * sampai 1.5ms sebelum deadline, sisanya yield-spin pendek. */
+        /* v4.1.5: hybrid pacing but BOUNDED. v4.1.4 spun on
+         * sched_yield() until the deadline with no escape: if the
+         * perf counter/deadline is ever bogus (freq unset, counter
+         * stall) that is an infinite busy loop at startup = apparent
+         * instant crash/ANR with no signal, so nothing in crash.log.
+         * Now: sanity-check freq/deadline, coarse sleep, then spin at
+         * most ~2ms of wall time / 200k yields, then give up. */
+        if (perf_freq <= 0.0 || frame_time <= 0.0 ||
+            next_deadline - now > perf_freq * 0.05) {
+            next_deadline = now + (frame_time > 0.0 ? frame_time : 0.0);
+            return;
+        }
         double remain_us = (next_deadline - now) / perf_freq * 1000000.0;
-        if (remain_us > 2000.0)
-            sys_sleep((uint64_t)(remain_us - 1500.0));
-        while (SDL_GetPerformanceCounter() < next_deadline)
+        if (remain_us > 2500.0)
+            sys_sleep((uint64_t)(remain_us - 1000.0));
+        const double spin_end = SDL_GetPerformanceCounter() + perf_freq * 0.002;
+        for (int i = 0; i < 200000; i++) {
+            const double t = SDL_GetPerformanceCounter();
+            if (t >= next_deadline || t >= spin_end) break;
             sched_yield();
+        }
     }
     next_deadline += frame_time;
 }

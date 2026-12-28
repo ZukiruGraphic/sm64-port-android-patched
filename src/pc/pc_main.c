@@ -52,42 +52,78 @@ extern int g_ZoomHold;
 #include <fcntl.h>
 #include <unistd.h>
 #include <string.h>
-/* v4.1.1: async-signal-safe crash log to SuperMario64/crash.log. */
+/* v4.1.5: crash log installed from a libmain constructor. SDL calls
+ * main_func() directly (getMainFunction), NOT main(), so the old handler
+ * installed in main() never ran -- that is why v4.1.4 crashes wrote
+ * nothing. Constructor runs at loadLibrary("main"), before SDL main. */
+static char sm64_breadcrumb[256] = "stage=libmain-loaded";
+static void sm64_write_all(int fd, const char *s) {
+    size_t n = 0; while (s[n]) n++;
+    while (n) { ssize_t w = write(fd, s, n); if (w <= 0) break; s += w; n -= (size_t)w; }
+}
+static void sm64_append_log(const char *path, const char *msg) {
+    int fd = open(path, O_WRONLY | O_CREAT | O_APPEND, 0666);
+    if (fd >= 0) { sm64_write_all(fd, msg); fsync(fd); close(fd); }
+}
+void sm64_breadcrumb_set(const char *stage) {
+    /* plain copy; read by signal handler (best effort) */
+    size_t i = 0;
+    const char *pre = "stage=";
+    while (pre[i] && i < sizeof(sm64_breadcrumb) - 1) { sm64_breadcrumb[i] = pre[i]; i++; }
+    size_t j = 0;
+    while (stage[j] && i < sizeof(sm64_breadcrumb) - 1) sm64_breadcrumb[i++] = stage[j++];
+    sm64_breadcrumb[i] = 0;
+    char line[320];
+    int n = 0;
+    const char *p = "breadcrumb version=4.1.5 ";
+    while (p[n]) { line[n] = p[n]; n++; }
+    for (size_t k = 0; sm64_breadcrumb[k] && n < (int)sizeof(line) - 2; k++) line[n++] = sm64_breadcrumb[k];
+    line[n++] = '\n'; line[n] = 0;
+    sm64_append_log("/storage/emulated/0/SuperMario64/crash.log", line);
+}
 static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
     (void)uctx;
-    int fd = open("/storage/emulated/0/SuperMario64/crash.log",
-                  O_WRONLY | O_CREAT | O_APPEND, 0666);
-    if (fd >= 0) {
-        char buf[256];
-        int n = 0;
-        const char *pre = "\n=== Native crash signal=";
-        while (pre[n]) { buf[n] = pre[n]; n++; }
-        buf[n++] = '0' + (sig / 10) % 10; buf[n++] = '0' + sig % 10;
-        const char *mid = " fault_addr=0x";
-        for (int i = 0; mid[i]; i++) buf[n++] = mid[i];
-        unsigned long addr = (unsigned long)(info ? info->si_addr : 0);
-        char hex[17]; int hi = 0;
-        if (!addr) hex[hi++] = '0';
-        while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
-        while (hi > 0) buf[n++] = hex[--hi];
-        const char *post = " version=4.1.4 ===\n";
-        for (int i = 0; post[i]; i++) buf[n++] = post[i];
-        (void)!write(fd, buf, n);
-        close(fd);
-    }
+    char buf[640]; int n = 0;
+    const char *pre = "\n=== Native crash signal=";
+    while (pre[n]) { buf[n] = pre[n]; n++; }
+    buf[n++] = '0' + (sig / 10) % 10; buf[n++] = '0' + sig % 10;
+    const char *mid = " fault_addr=0x";
+    for (int i = 0; mid[i]; i++) buf[n++] = mid[i];
+    unsigned long addr = (unsigned long)(info ? info->si_addr : 0);
+    char hex[17]; int hi = 0;
+    if (!addr) hex[hi++] = '0';
+    while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
+    while (hi > 0) buf[n++] = hex[--hi];
+    const char *post = " version=4.1.5 ";
+    for (int i = 0; post[i]; i++) buf[n++] = post[i];
+    for (int i = 0; sm64_breadcrumb[i] && n < (int)sizeof(buf) - 6; i++) buf[n++] = sm64_breadcrumb[i];
+    const char *tail = " ===\n";
+    for (int i = 0; tail[i]; i++) buf[n++] = tail[i];
+    buf[n] = 0;
+    sm64_append_log("/storage/emulated/0/SuperMario64/crash.log", buf);
+    const char *priv = getenv("SM64_CRASHLOG");
+    if (priv && priv[0]) sm64_append_log(priv, buf);
     signal(sig, SIG_DFL);
     raise(sig);
 }
 static void sm64_install_crash_handler(void) {
+    static int done = 0;
+    if (done) return;
+    done = 1;
     struct sigaction sa;
     memset(&sa, 0, sizeof(sa));
     sa.sa_sigaction = sm64_crash_handler;
     sa.sa_flags = SA_SIGINFO;
+    sigemptyset(&sa.sa_mask);
     sigaction(SIGSEGV, &sa, NULL);
     sigaction(SIGBUS, &sa, NULL);
     sigaction(SIGILL, &sa, NULL);
     sigaction(SIGFPE, &sa, NULL);
     sigaction(SIGABRT, &sa, NULL);
+}
+__attribute__((constructor)) static void sm64_early_init(void) {
+    sm64_install_crash_handler();
+    sm64_breadcrumb_set("libmain-loaded");
 }
 #endif
 
@@ -141,6 +177,20 @@ static void fd_log_tick(double tick_ms) {
         fd_state(worst_state, sizeof(worst_state));
     }
     if (now - win_start < 1000.0) return;
+    { /* v4.1.5: last-state breadcrumb, flushed+fsynced every second */
+        char state[160]; fd_state(state, sizeof(state));
+        char line[384];
+        snprintf(line, sizeof(line),
+                 "breadcrumb version=4.1.5 t=%lld frames=%d worst=%.1fms %s parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
+                 (long long)time(NULL), frames, worst_ms, state,
+                 fd_worst_parts[0], fd_worst_parts[1], fd_worst_parts[2],
+                 fd_worst_parts[3], fd_worst_parts[4], fd_worst_parts[5],
+                 fd_worst_parts[6]);
+        const char *bp = "/storage/emulated/0/SuperMario64/breadcrumb.log";
+        int bfd = open(bp, O_WRONLY | O_CREAT | O_TRUNC, 0666);
+        if (bfd >= 0) { sm64_write_all(bfd, line); fsync(bfd); close(bfd); }
+        snprintf(sm64_breadcrumb, sizeof(sm64_breadcrumb), "stage=running %s", state);
+    }
     if (drops > 0) {
         const char *path = "/storage/emulated/0/SuperMario64/framedrop.log";
         struct stat st;
@@ -150,7 +200,7 @@ static void fd_log_tick(double tick_ms) {
         FILE *f = fopen(path, "a");
         if (f) {
             if (!header_done) {
-                fprintf(f, "=== framedrop session version=4.1.4 (tick=logic+render(s), budget 33.3ms) ===\n");
+                fprintf(f, "=== framedrop session version=4.1.5 (tick=logic+render(s), budget 33.3ms) ===\n");
                 header_done = 1;
             }
             char shaders[256] = ""; int nsh = 0;
@@ -387,6 +437,8 @@ void move_to_new_dir_user(char* file) {
 
 void main_func(void) {
 #ifdef __ANDROID__
+    sm64_install_crash_handler();
+    sm64_breadcrumb_set("main_func");
     // Java gate sets SM64_GAMEDIR to the app-private processed res dir
     // (getFilesDir()/res) before libmain loads. Only fall back to the
     // legacy Android/data/.../files/res layout when it is unset.
@@ -470,7 +522,9 @@ void main_func(void) {
     #endif
     ;
 
+    sm64_breadcrumb_set("gfx_init");
     gfx_init(wm_api, rendering_api, window_title);
+    sm64_breadcrumb_set("gfx_init-done");
     wm_api->set_keyboard_callbacks(keyboard_on_key_down, keyboard_on_key_up, keyboard_on_all_keys_up);
 #ifdef TOUCH_CONTROLS
     wm_api->set_touchscreen_callbacks((void *)touch_down, (void *)touch_motion, (void *)touch_up);
@@ -488,7 +542,9 @@ void main_func(void) {
     audio_init();
     sound_init();
 
+    sm64_breadcrumb_set("thread5");
     thread5_game_loop(NULL);
+    sm64_breadcrumb_set("first-frame");
 
     inited = true;
 
