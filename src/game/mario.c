@@ -1804,13 +1804,26 @@ s32 execute_mario_action(UNUSED struct Object *o) {
         gMarioState->marioObj->header.gfx.node.flags &= ~GRAPH_RENDER_INVISIBLE;
         mario_reset_bodystate(gMarioState);
         update_mario_inputs(gMarioState);
-        mario_handle_special_floors(gMarioState);
-        // NoClip: interaksi/hitbox objek dilewati, ground tetap.
+        if (!(Cheats.NoClip && gMarioState->floor == NULL))
+            mario_handle_special_floors(gMarioState);
+        // NoClip: interaksi/hitbox objek dilewati.
         if (!(Cheats.NoClip))
             mario_process_interactions(gMarioState);
 
         // If Mario is OOB, stop executing actions.
         if (gMarioState->floor == NULL) {
+            if (Cheats.NoClip) {
+                // Di dalam objek/void lantai kosong: gerak bebas
+                // langsung di sini, jangan berhenti total (stuck).
+                struct MarioState *m = gMarioState;
+                f32 spd = m->controller->stickMag > 8.0f
+                    ? m->controller->stickMag * 0.55f : 0.0f;
+                if (spd > 0.0f) m->faceAngle[1] = m->intendedYaw;
+                m->pos[0] += spd * sins(m->faceAngle[1]);
+                m->pos[1] += g_noclipVy;
+                m->pos[2] += spd * coss(m->faceAngle[1]);
+                vec3f_copy(m->marioObj->header.gfx.pos, m->pos);
+            }
             return 0;
         }
 
