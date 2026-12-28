@@ -1,6 +1,7 @@
 #include <PR/ultratypes.h>
 
 #include "sm64.h"
+#include "pc/cheats.h"
 #include "area.h"
 #include "audio/data.h"
 #include "audio/external.h"
@@ -2095,7 +2096,8 @@ s32 act_special_triple_jump(struct MarioState *m) {
 }
 
 s32 check_common_airborne_cancels(struct MarioState *m) {
-    if (m->pos[1] < m->waterLevel - 100) {
+    // NoClip: plunge air tidak jalan, Mario tembus permukaan.
+    if (!Cheats.NoClip && m->pos[1] < m->waterLevel - 100) {
         return set_water_plunge_action(m);
     }
 
