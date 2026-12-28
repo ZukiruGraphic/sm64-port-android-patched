@@ -70,7 +70,7 @@ static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
         if (!addr) hex[hi++] = '0';
         while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
         while (hi > 0) buf[n++] = hex[--hi];
-        const char *post = " version=4.1.1 ===\n";
+        const char *post = " version=4.1.2 ===\n";
         for (int i = 0; post[i]; i++) buf[n++] = post[i];
         (void)!write(fd, buf, n);
         close(fd);
@@ -88,6 +88,80 @@ static void sm64_install_crash_handler(void) {
     sigaction(SIGILL, &sa, NULL);
     sigaction(SIGFPE, &sa, NULL);
     sigaction(SIGABRT, &sa, NULL);
+}
+#endif
+
+#ifdef __ANDROID__
+#include <time.h>
+/* v4.1.2: frame-drop log -> SuperMario64/framedrop.log.
+ * Aggregated per second: worst tick (logic + renders) over threshold,
+ * with draw calls/tris, screen state, shaders, resolution scale, so a
+ * frame-drop report carries its own cause. Capped/rotated at 256KB. */
+extern unsigned long g_perfDrawCalls, g_perfTris;
+extern unsigned int g_resolutionScale;
+extern int g_shaderCount, g_shaderEnabled[32];
+extern char g_shaderNames[32][64];
+extern s16 gCurrLevelNum, gCurrCourseNum, gMenuMode, gDialogID;
+extern void file_select_get_menu_state(s8 *selectedButtonID, s8 *menuLevel);
+static double fd_now_ms(void) {
+    struct timespec ts; clock_gettime(CLOCK_MONOTONIC, &ts);
+    return ts.tv_sec * 1000.0 + ts.tv_nsec / 1000000.0;
+}
+static void fd_state(char *out, size_t cap) {
+    s8 btn = -99, lvl = -99;
+    file_select_get_menu_state(&btn, &lvl);
+    const char *screen = "gameplay";
+    if (btn >= 7 && btn <= 10) screen = "score-file";       /* SCORE_FILE_A..D */
+    else if (btn == 4) screen = "score-menu";
+    else if (btn >= 0 && btn <= 3) screen = "file-select";
+    else if (btn > 10) screen = "file-submenu";
+    else if (gDialogID != -1) screen = "dialog";
+    else if (gMenuMode == 1) screen = "pause";
+    else if (gMenuMode == 2 || gMenuMode == 3) screen = "save-menu";
+    snprintf(out, cap, "%s level=%d course=%d menuBtn=%d menuLvl=%d menuMode=%d dialog=%d",
+             screen, gCurrLevelNum, gCurrCourseNum, btn, lvl, gMenuMode, gDialogID);
+}
+static void fd_log_tick(double tick_ms) {
+    static double win_start = 0, worst_ms = 0;
+    static int frames = 0, drops = 0, header_done = 0;
+    static unsigned long worst_draws = 0, worst_tris = 0;
+    static char worst_state[160] = "";
+    double now = fd_now_ms();
+    if (!win_start) win_start = now;
+    frames++;
+    if (tick_ms > 36.0) drops++;
+    if (tick_ms > worst_ms) {
+        worst_ms = tick_ms; worst_draws = g_perfDrawCalls; worst_tris = g_perfTris;
+        fd_state(worst_state, sizeof(worst_state));
+    }
+    if (now - win_start < 1000.0) return;
+    if (drops > 0) {
+        const char *path = "/storage/emulated/0/SuperMario64/framedrop.log";
+        struct stat st;
+        if (stat(path, &st) == 0 && st.st_size > 256 * 1024) {
+            FILE *t = fopen(path, "w"); if (t) fclose(t); header_done = 0;
+        }
+        FILE *f = fopen(path, "a");
+        if (f) {
+            if (!header_done) {
+                fprintf(f, "=== framedrop session version=4.1.2 (tick=logic+render(s), budget 33.3ms) ===\n");
+                header_done = 1;
+            }
+            char shaders[256] = ""; int nsh = 0;
+            for (int i = 0; i < g_shaderCount && i < 32; i++) if (g_shaderEnabled[i]) {
+                size_t u = strlen(shaders);
+                snprintf(shaders + u, sizeof(shaders) - u, "%s%s", nsh ? "," : "", g_shaderNames[i]);
+                nsh++;
+            }
+            fprintf(f, "t=%lld worst=%.1fms fps~%.0f frames=%d drops=%d draws=%lu tris=%lu 60fps=%d resScale=%u shaders=%d[%s] %s\n",
+                    (long long)time(NULL), worst_ms, worst_ms > 0 ? (config60Fps ? 2000.0 : 1000.0) / worst_ms : 0,
+                    frames, drops, worst_draws, worst_tris,
+                    config60Fps ? 1 : 0, g_resolutionScale, nsh, shaders, worst_state);
+            fclose(f);
+        }
+    }
+    win_start = now; frames = 0; drops = 0; worst_ms = 0;
+    worst_draws = worst_tris = 0; worst_state[0] = 0;
 }
 #endif
 
@@ -155,6 +229,10 @@ static inline void patch_interpolations(void) {
 }
 
 void produce_one_frame(void) {
+#ifdef __ANDROID__
+    double fd_t0 = fd_now_ms();
+    g_perfDrawCalls = 0; g_perfTris = 0;
+#endif
     gfx_start_frame();
 
     const f32 master_mod = (f32)configMasterVolume / 128.0f;
@@ -192,6 +270,9 @@ void produce_one_frame(void) {
         send_display_list(gGfxSPTask);
         gfx_end_frame();
     }
+#ifdef __ANDROID__
+    fd_log_tick(fd_now_ms() - fd_t0);
+#endif
 }
 
 void audio_shutdown(void) {

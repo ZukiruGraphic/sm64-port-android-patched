@@ -206,8 +206,14 @@ static unsigned long get_time(void) {
     return 0;
 }
 
+/* v4.1.2: per-tick counters for framedrop.log (reset in pc_main). */
+unsigned long g_perfDrawCalls = 0;
+unsigned long g_perfTris = 0;
+
 static void gfx_flush(void) {
     if (buf_vbo_len > 0) {
+        g_perfDrawCalls++;
+        g_perfTris += (unsigned long)buf_vbo_num_tris;
         int num = buf_vbo_num_tris;
         unsigned long t0 = get_time();
         gfx_rapi->draw_triangles(buf_vbo, buf_vbo_len, buf_vbo_num_tris);
@@ -526,14 +532,16 @@ static inline void load_texture_fmt(const char *fullpath, u8 fmt, u8 siz) {
         free(imgdata);
         if (data) {
             // Font atlas versi EXTERNAL_DATA: glyph IA4 kecil (dialog/HUD)
-            // dipack ke satu texture 512x512, sama kayak jalur non-external
-            // yang mati sejak build ROM-less. Tanpa ini tiap karakter
-            // dialog = ganti texture = flush = 1 draw call (x2 interpolasi).
+            // dan glyph IA8 8x8 (font menu, termasuk score screen yang
+            // isinya ratusan glyph) dipack ke satu texture 512x512.
+            // Tanpa ini tiap karakter = ganti texture = flush = 1 draw
+            // call (x2 interpolasi 60fps), score screen frame drop.
             struct TextureHashmapNode *node = rendering_state.textures[0];
             static int atlas_next_slot = 0;
             const int slot_w = 20, slot_h = 12, cols = 512 / 20, rows = 512 / 12;
-            if (node && fmt == G_IM_FMT_IA && siz == G_IM_SIZ_4b
-                && w > 0 && w <= 16 && h > 0 && h <= 8
+            if (node && fmt == G_IM_FMT_IA
+                && ((siz == G_IM_SIZ_4b && w > 0 && w <= 16 && h > 0 && h <= 8)
+                    || (siz == G_IM_SIZ_8b && w == 8 && h == 8))
                 && gfx_rapi->atlas_texture && gfx_rapi->upload_texture_sub
                 && atlas_next_slot < cols * rows) {
                 uint8_t padded[20 * 12 * 4];
@@ -552,9 +560,13 @@ static inline void load_texture_fmt(const char *fullpath, u8 fmt, u8 siz) {
                 node->atlas_sv = h / 512.0f;
                 gfx_rapi->select_texture(0, node->texture_id);
                 gfx_rapi->upload_texture_sub(padded, sx, sy, slot_w, slot_h);
-                gfx_rapi->set_sampler_parameters(0, false, 0, 0);
-                node->cms = 0;
-                node->cmt = 0;
+                // Glyph text selalu clamp + point filter. Samakan state
+                // node dengan tile text (G_TX_CLAMP) supaya cek sampler
+                // di gfx_draw_triangles tidak flush tiap glyph dan
+                // batching atlas benar-benar jadi satu draw call.
+                gfx_rapi->set_sampler_parameters(0, false, G_TX_CLAMP, G_TX_CLAMP);
+                node->cms = G_TX_CLAMP;
+                node->cmt = G_TX_CLAMP;
                 node->linear_filter = false;
                 stbi_image_free(data);
                 return;

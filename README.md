@@ -8,7 +8,7 @@ An Android port of Super Mario 64 based on the sm64ex decompilation, with 60 FPS
 
 Get the latest APK from the [Releases](https://github.com/ZukiruGraphic/sm64-port-android-patched/releases) page.
 
-- Current version: **4.1.1**
+- Current version: **4.1.2**
 - Package: `com.zukiru.sm64port`
 - Architecture: arm64-v8a
 - Requirement: Android device plus your own US Super Mario 64 ROM (`.z64`, or a `.zip` containing a `.z64`). EU and JP ROMs are rejected.
