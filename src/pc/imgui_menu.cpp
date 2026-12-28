@@ -506,7 +506,12 @@ int imgui_menu_open(void) { return (g_imgui_visible || g_showDialogLog) ? 1 : 0;
 // Hitbox tombol close (X title bar) digedein: tombol tak terlihat
 // selebar ~1.9x tinggi title bar di pojok kanan atas window, X aslinya
 // tetap kelihatan di bawahnya. Panggil tepat sesudah Begin().
-static void big_close_hitbox(bool *visible) {
+static void big_close_hitbox(bool *visible, bool blocked = false) {
+    // Layer depan (mis. Shaders di atas Pengaturan) ngeblokir total
+    // input layer belakang: hitbox manual ini bypass occlusion ImGui,
+    // jadi tanpa guard, satu tap X di window depan ikut nutup window
+    // belakang di frame yang sama (hitbox-nya overlap).
+    if (blocked) return;
     ImVec2 wp = ImGui::GetWindowPos();
     ImVec2 ws = ImGui::GetWindowSize();
     // Hitbox close digedein jauh: lebar 3.4x, tinggi 2.4x frame,
@@ -976,10 +981,15 @@ void imgui_menu_frame() {
         ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
         ImGui::SetNextWindowSize(ImVec2(disp.x * 0.88f, disp.y * 0.90f), ImGuiCond_Always);
         // Window gak bisa dipindah/resize: drag di menu = scroll isinya.
+        // Modal layering: selama window depan (Shaders/Demo) kebuka,
+        // Pengaturan di belakang NoInputs total - klik/drag/scroll/X
+        // tidak tembus, nutup window depan tidak ikut nutup belakang.
+        bool settingsBlocked = g_showShaderWindow || g_imgui_show_demo;
         ImGui::Begin("\xEF\x80\x93  Pengaturan", &g_imgui_visible,
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
-                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
-        big_close_hitbox(&g_imgui_visible);
+                     ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar |
+                     (settingsBlocked ? ImGuiWindowFlags_NoInputs : 0));
+        big_close_hitbox(&g_imgui_visible, settingsBlocked);
         const char *tabs[] = { "\xEF\x84\x88  Graphic", "\xEF\x80\xA8  Audio",
                                "\xEF\x84\x9B  Control", "\xEF\x82\xAD  Hacks",
                                "\xEF\x82\x85  System", "\xEF\x86\x88  Debug" };
