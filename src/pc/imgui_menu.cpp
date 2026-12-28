@@ -47,7 +47,10 @@ extern float configZoom; // Zoom Lakitu dari Z+ / Z- baru, bukan DPad game
 extern "C" int g_ZoomHold; // -1 = Z- tahan, 0 = diam, 1 = Z+ tahan
 static float s_lastFingerX = -1;
 static float s_camDxSmooth = 0, s_camDySmooth = 0; // filter drag, biar geser halus
-static SDL_FingerID s_camFingerId = 0; // Jari kamera, biar gak ketimpa jari joystick
+static SDL_FingerID s_camFingerId = 0;
+static SDL_FingerID s_dialogFingerId = 0;
+extern "C" void imgui_show_toast(const char *text);
+static float s_dialogAnchorY = 0.0f; // Jari kamera, biar gak ketimpa jari joystick
 static float s_lastFingerY = -1;
 
 extern "C" {
@@ -164,6 +167,31 @@ void imgui_menu_process_event(void *ev) {
             return;
         }
         s_menuFingerId = 0;
+        // Drag vertikal pas dialog = scroll halaman dialog.
+        // Jalur event ini yang sama dengan drag kamera (pasti jalan).
+        { extern int g_cutsceneTouchDialog;
+          extern int imgui_cutscene_active(void);
+          extern int dialog_touch_scroll(int dir);
+          if (g_cutsceneTouchDialog && imgui_cutscene_active()) {
+              if (event->type == SDL_FINGERDOWN) {
+                  s_dialogFingerId = event->tfinger.fingerId;
+                  s_dialogAnchorY = event->tfinger.y;
+              } else if (event->type == SDL_FINGERMOTION
+                         && event->tfinger.fingerId == s_dialogFingerId) {
+                  float dy = event->tfinger.y - s_dialogAnchorY;
+                  if (dy > 0.06f || dy < -0.06f) {
+                      int back = dialog_touch_scroll(dy > 0 ? 1 : -1);
+                      s_dialogAnchorY = event->tfinger.y;
+                      char buf[64];
+                      if (back > 0) snprintf(buf, sizeof(buf), "Dialog: %d halaman sebelumnya", back);
+                      else snprintf(buf, sizeof(buf), "Dialog: halaman sekarang");
+                      imgui_show_toast(buf);
+                  }
+              } else if (event->type == SDL_FINGERUP
+                         && event->tfinger.fingerId == s_dialogFingerId) {
+                  s_dialogFingerId = 0;
+              }
+          } }
         io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
         if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
         if (event->type == SDL_FINGERUP) io.MouseDown[0] = false;

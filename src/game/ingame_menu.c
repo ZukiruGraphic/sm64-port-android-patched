@@ -114,10 +114,11 @@ s16 gDialogTextPos = 0;
 // sebelumnya. Posisi awal halaman dihitung langsung dari teks
 // dialog (scan newline), tidak ngandelin riwayat tercatat.
 static s32 sDialogScrollback = 0; // berapa halaman ke belakang
-void dialog_touch_scroll(s32 dir) {
+s32 dialog_touch_scroll(s32 dir) {
     sDialogScrollback += dir;
     if (sDialogScrollback < 0) sDialogScrollback = 0;
     if (sDialogScrollback > 64) sDialogScrollback = 64;
+    return sDialogScrollback;
 }
 #ifdef VERSION_EU
 s32 gInGameLanguage = 0;
