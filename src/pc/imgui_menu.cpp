@@ -203,11 +203,11 @@ static float gear_radius(ImVec2 disp) {
 static float hud_right_padding(ImVec2 disp) {
     return disp.y * (22.0f / 240.0f);
 }
-// Padding atas minimap sama kayak padding atas Mario life count:
-// glyph HUD di HUD_TOP_Y=209 tinggi 16, tepi atasnya 225 dari 240 unit
-// tinggi layar, jadi jarak ke tepi atas = 15/240 tinggi layar.
+// Padding atas minimap = setengah padding atas HUD star/life count:
+// glyph HUD di HUD_TOP_Y=209 tinggi 16, tepi atasnya 225 dari 240 unit,
+// padding penuhnya 15/240 tinggi layar, setengahnya 7.5/240.
 static float minimap_top_padding(ImVec2 disp) {
-    return disp.y * (15.0f / 240.0f);
+    return disp.y * (7.5f / 240.0f);
 }
 static ImVec2 gear_center(ImVec2 disp) {
     // Tombol setting di bawah minimap, padding kanan sama HUD Lakitu,
@@ -277,7 +277,7 @@ void imgui_menu_frame() {
         if (minimap_active(&mx, &my, &mz, &cfx, &cfz, &myaw)) {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
             float R = minimap_radius(disp);
-            // Kanan atas: padding atas = Mario life, kanan = HUD Lakitu.
+            // Kanan atas: padding atas = 1/2 star/life, kanan = HUD Lakitu.
             ImVec2 C(disp.x - R - hud_right_padding(disp),
                      R + minimap_top_padding(disp));
             const float WORLD_R = 5200.0f;
