@@ -214,6 +214,8 @@ void imgui_menu_process_event(void *ev) {
           extern signed char gDialogLineNum;
           extern signed char gDialogBoxState;
           extern int gBackClosePause;
+          extern int gPauseTouchScrollDir;
+          extern void menu_touch_scroll_sound(void);
           const float kStep = 0.06f;
           // Kastil (HORIZONTAL=2): halaman course 0..15.
           // Course (VERTICAL=1): pilihan Continue/Exit 1..2.
@@ -229,11 +231,25 @@ void imgui_menu_process_event(void *ev) {
               s_pauseAnchorY = event->tfinger.y;
               int steps = 0;
               while (s_pauseAccum > kStep && steps < 2) {
+                  signed char before = gDialogLineNum;
+                  // Kastil wrap kayak vanilla (-1->secret, 16->0):
+                  // clamp di ujung bikin halaman terasa terkunci.
                   if (gDialogLineNum < hi) gDialogLineNum++;
+                  else if (gDialogBoxState == 2) gDialogLineNum = (signed char) lo;
+                  if (gDialogLineNum != before) {
+                      gPauseTouchScrollDir = 1;
+                      menu_touch_scroll_sound();
+                  }
                   s_pauseAccum -= kStep; steps++;
               }
               while (s_pauseAccum < -kStep && steps < 2) {
+                  signed char before = gDialogLineNum;
                   if (gDialogLineNum > lo) gDialogLineNum--;
+                  else if (gDialogBoxState == 2) gDialogLineNum = (signed char) hi;
+                  if (gDialogLineNum != before) {
+                      gPauseTouchScrollDir = -1;
+                      menu_touch_scroll_sound();
+                  }
                   s_pauseAccum += kStep; steps++;
               }
               // Sisa accum berlebih dibuang biar tidak ngejar loncat
@@ -272,6 +288,7 @@ void imgui_menu_process_event(void *ev) {
           static long long s_saveFinger = -1;
           extern signed char gDialogLineNum;
           extern int gSaveTouchConfirm;
+          extern void menu_touch_scroll_sound(void);
           if (event->type == SDL_FINGERDOWN) {
               s_saveFinger = (long long) event->tfinger.fingerId;
               s_saveAnchorY = s_saveStartY = event->tfinger.y;
@@ -280,11 +297,11 @@ void imgui_menu_process_event(void *ev) {
                      && (long long) event->tfinger.fingerId == s_saveFinger) {
               float dy = event->tfinger.y - s_saveAnchorY;
               while (dy > 0.035f) { // drag ke bawah: pilihan turun
-                  if (gDialogLineNum < 4) gDialogLineNum++;
+                  if (gDialogLineNum < 4) { gDialogLineNum++; menu_touch_scroll_sound(); }
                   s_saveAnchorY += 0.035f; dy -= 0.035f;
               }
               while (dy < -0.035f) { // drag ke atas: pilihan naik
-                  if (gDialogLineNum > 1) gDialogLineNum--;
+                  if (gDialogLineNum > 1) { gDialogLineNum--; menu_touch_scroll_sound(); }
                   s_saveAnchorY -= 0.035f; dy += 0.035f;
               }
           } else if (event->type == SDL_FINGERUP

@@ -236,6 +236,13 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
 s32 gInGameLanguage = 0;
 #endif
 s8 gDialogLineNum = 1;
+// Arah scroll touch pause kastil: render skip course kosong harus
+// ikut arah ini, bukan nebak dari posisi (tebakan bikin halaman
+// mental balik dan scroll terkunci sampai pause dibuka ulang).
+int gPauseTouchScrollDir = 0;
+void menu_touch_scroll_sound(void) {
+    play_sound(SOUND_MENU_CHANGE_SELECT, gDefaultSoundArgs);
+}
 s8 gLastDialogResponse = 0;
 u8 gMenuHoldKeyIndex = 0;
 u8 gMenuHoldKeyTimer = 0;
@@ -2756,7 +2763,9 @@ void render_pause_castle_main_strings(s16 x, s16 y) {
 
     if (gDialogLineNum != COURSE_STAGES_COUNT) {
         while (save_file_get_course_star_count(gCurrSaveFileNum - 1, gDialogLineNum) == 0) {
-            if (gDialogLineNum >= starNum) {
+            if (gPauseTouchScrollDir < 0) {
+                gDialogLineNum--;
+            } else if (gPauseTouchScrollDir > 0 || gDialogLineNum >= starNum) {
                 gDialogLineNum++;
             } else {
                 gDialogLineNum--;
@@ -2769,6 +2778,7 @@ void render_pause_castle_main_strings(s16 x, s16 y) {
         }
     }
 
+    gPauseTouchScrollDir = 0;
     gSPDisplayList(gDisplayListHead++, dl_ia_text_begin);
     gDPSetEnvColor(gDisplayListHead++, 255, 255, 255, gDialogTextAlpha);
 
