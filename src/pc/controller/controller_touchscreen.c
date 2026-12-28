@@ -395,7 +395,7 @@ void render_touch_controls(void) {
 }
 
 static void touchscreen_init(void) {
-    { char btnpath[1024]; const char *up = getenv("SM64_USERPATH"); snprintf(btnpath, sizeof(btnpath), "%s/btn_pos.txt", up && up[0] ? up : "/sdcard/Android/data/com.vdavid003.sm64port/files/user"); FILE *bf = fopen(btnpath, "r"); if (bf) { char line[128]; while (fgets(line, sizeof(line), bf)) { int idx, x, y; if (sscanf(line, "btn_pos_%d %d %d", &idx, &x, &y) == 3 && idx >= 0 && idx < 32) { customPos[idx].x = x; customPos[idx].y = y; hasCustom[idx] = 1; } } fclose(bf); } }
+    { char btnpath[1024]; const char *up = getenv("SM64_USERPATH"); snprintf(btnpath, sizeof(btnpath), "%s/btn_pos.txt", up && up[0] ? up : "/sdcard/Android/data/com.zukiru.sm64port/files/user"); FILE *bf = fopen(btnpath, "r"); if (bf) { char line[128]; while (fgets(line, sizeof(line), bf)) { int idx, x, y; if (sscanf(line, "btn_pos_%d %d %d", &idx, &x, &y) == 3 && idx >= 0 && idx < 32) { customPos[idx].x = x; customPos[idx].y = y; hasCustom[idx] = 1; } } fclose(bf); } }
 }
 
 static void touchscreen_read(OSContPad *pad) {

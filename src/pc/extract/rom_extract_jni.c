@@ -1,4 +1,4 @@
-/* JNI wrapper for com.vdavid003.sm64port.NativeExtractor (see
+/* JNI wrapper for com.zukiru.sm64port.NativeExtractor (see
  * java-prototype NativeExtractor.java for the contract). Compiles to an
  * empty TU off Android so the standalone harness can include it in builds. */
 #if defined(__ANDROID__) || defined(RE_JNI_FORCE)
@@ -27,7 +27,7 @@ static void jni_progress(void *user, int percent, const char *stage) {
 }
 
 JNIEXPORT jint JNICALL
-Java_com_vdavid003_sm64port_NativeExtractor_extract(
+Java_com_zukiru_sm64port_NativeExtractor_extract(
     JNIEnv *env, jclass clazz, jstring rom_path, jstring out_dir,
     jstring region, jobject callback) {
     (void)clazz;

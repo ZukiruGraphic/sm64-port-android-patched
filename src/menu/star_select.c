@@ -27,6 +27,11 @@
  * strings, act values, and star selector model rendering if a star is collected or not.
  */
 
+// Frame terakhir screen pilih act aktif (di-refresh tiap tick di
+// lvl_update_obj_and_load_act_button_actions). Touch handler pakai
+// ini buat tap = A biar screen course intro bisa ditutup pakai klik.
+u32 gActSelectorFrame = 0;
+
 // Star Selector count models printed in the act selector menu.
 static struct Object *sStarSelectorModels[8];
 
@@ -414,6 +419,7 @@ s32 lvl_init_act_selector_values_and_stars(UNUSED s32 arg, UNUSED s32 unused) {
  * Also updates objects and returns act number selected after is chosen.
  */
 s32 lvl_update_obj_and_load_act_button_actions(UNUSED s32 arg, UNUSED s32 unused) {
+    gActSelectorFrame = gGlobalTimer;
     if (sActSelectorMenuTimer >= 11) {
         // If any of these buttons are pressed, play sound and go to course act
 #ifndef VERSION_EU

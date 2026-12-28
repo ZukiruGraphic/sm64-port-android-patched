@@ -1,4 +1,4 @@
-package com.vdavid003.sm64port;
+package com.zukiru.sm64port;
 
 import android.Manifest;
 import android.app.AlertDialog;

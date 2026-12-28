@@ -1,11 +1,11 @@
-package com.vdavid003.sm64port;
+package com.zukiru.sm64port;
 
 /**
  * JNI contract for the baserom extractor (to be implemented in libmain.so).
  *
  * Native side:
  *   JNIEXPORT jint JNICALL
- *   Java_com_vdavid003_sm64port_NativeExtractor_extract(
+ *   Java_com_zukiru_sm64port_NativeExtractor_extract(
  *       JNIEnv *env, jclass clazz, jstring romPath, jstring outDir,
  *       jstring region, jobject callback);
  *
