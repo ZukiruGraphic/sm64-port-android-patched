@@ -63,8 +63,8 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
     if (SDL_GetDisplayDPI(0, &ddpi, NULL, NULL) != 0) ddpi = 400.0f;
     if (ddpi <= 0) ddpi = 400.0f;
     float scale = ddpi / 160.0f;
-    if (scale < 2.0f) scale = 2.0f;
-    if (scale > 3.0f) scale = 3.0f;
+    if (scale < 1.6f) scale = 1.6f;
+    if (scale > 2.1f) scale = 2.1f;
     io.FontGlobalScale = scale;
     // Font utama Inter (glyph Latin Extended + simbol/panah lengkap),
     // icon Nerd Font dari JetBrains khusus glyph icon PUA-nya aja (merge).
@@ -89,7 +89,7 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
         io.Fonts->AddFontFromMemoryTTF((void*)kFontJetBrainsNerdIcons,
                                        (int)sizeof(kFontJetBrainsNerdIcons),
                                        18.0f, &iconCfg, nerdRanges);
-        io.Fonts->Build();
+        // Atlas dibangun backend OpenGL3 pas init, jangan Build manual.
     }
     ImGui::StyleColorsDark();
     // Tampilan pengaturan game: panel gelap rounded, aksen biru, baris lega.
@@ -102,9 +102,9 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
         st.ScrollbarRounding = 10.0f;
         st.WindowBorderSize = 1.0f;
         st.FrameBorderSize = 0.0f;
-        st.WindowPadding = ImVec2(18, 16);
-        st.FramePadding = ImVec2(12, 9);
-        st.ItemSpacing = ImVec2(12, 12);
+        st.WindowPadding = ImVec2(12, 10);
+        st.FramePadding = ImVec2(9, 6);
+        st.ItemSpacing = ImVec2(10, 10);
         st.ScrollbarSize = 14.0f;
         ImVec4* c = st.Colors;
         c[ImGuiCol_WindowBg] = ImVec4(0.07f, 0.09f, 0.13f, 0.97f);
@@ -184,13 +184,24 @@ void imgui_menu_process_event(void *ev) {
     ImGui_ImplSDL2_ProcessEvent(event);
 }
 
+static float gear_radius(ImVec2 disp) {
+    float R = disp.y * 0.045f;
+    if (R < 36.0f) R = 36.0f;
+    if (R > 52.0f) R = 52.0f;
+    return R;
+}
+static ImVec2 gear_center(ImVec2 disp) {
+    float R = gear_radius(disp);
+    return ImVec2(disp.x - R - 28.0f, R + 24.0f);
+}
 bool imgui_wants_capture() {
     ImGuiIO &io = ImGui::GetIO();
     if (!g_imgui_visible) {
-        float W = io.DisplaySize.x;
+        ImVec2 c = gear_center(io.DisplaySize);
+        float R = gear_radius(io.DisplaySize);
         ImVec2 p = io.MousePos;
-        float dx = p.x - (W - 64), dy = p.y - 56;
-        if (dx * dx + dy * dy <= 44 * 44) return true; // icon gear
+        float dx = p.x - c.x, dy = p.y - c.y;
+        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
         return false;
     }
     return io.WantCaptureMouse || io.WantCaptureKeyboard;
@@ -424,17 +435,27 @@ void imgui_menu_frame() {
     if (g_imgui_visible) {
         ImVec2 disp = ImGui::GetIO().DisplaySize;
         ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
-        ImGui::SetNextWindowSize(ImVec2(disp.x * 0.86f, disp.y * 0.88f), ImGuiCond_Always);
+        ImGui::SetNextWindowSize(ImVec2(disp.x * 0.88f, disp.y * 0.90f), ImGuiCond_Always);
         // Window gak bisa dipindah/resize: drag di menu = scroll isinya.
         ImGui::Begin("\xEF\x80\x93  Pengaturan", &g_imgui_visible,
                      ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
                      ImGuiWindowFlags_NoCollapse | ImGuiWindowFlags_NoScrollbar);
-        ImGui::BeginChild("##sidebar", ImVec2(250, 0), true);
         const char *tabs[] = { "\xEF\x84\x88  Graphic", "\xEF\x80\xA8  Audio",
                                "\xEF\x84\x9B  Control", "\xEF\x82\xAD  Hacks",
                                "\xEF\x82\x85  System", "\xEF\x86\x88  Debug" };
+        float sidebarW = 0.0f;
         for (int i = 0; i < 6; i++) {
-            if (ImGui::Selectable(tabs[i], g_tab == i)) g_tab = i;
+            float tw = ImGui::CalcTextSize(tabs[i]).x;
+            if (tw > sidebarW) sidebarW = tw;
+        }
+        sidebarW += ImGui::GetStyle().FramePadding.x * 2.0f
+                  + ImGui::GetStyle().WindowPadding.x * 2.0f + 12.0f;
+        if (sidebarW < disp.x * 0.15f) sidebarW = disp.x * 0.15f;
+        if (sidebarW > disp.x * 0.28f) sidebarW = disp.x * 0.28f;
+        ImGui::BeginChild("##sidebar", ImVec2(sidebarW, 0), true);
+        for (int i = 0; i < 6; i++) {
+            if (ImGui::Selectable(tabs[i], g_tab == i, 0,
+                                  ImVec2(0, ImGui::GetTextLineHeight() * 1.9f))) g_tab = i;
         }
         ImGui::EndChild();
         ImGui::SameLine();
@@ -446,23 +467,24 @@ void imgui_menu_frame() {
             ImGui::SetScrollY(ImGui::GetScrollY() - ImGui::GetIO().MouseDelta.y);
         }
         if (g_tab == 0) {
-            ImGui::Text("Graphic - sama kayak DISPLAY bawaan game");
+            ImGui::TextWrapped("Graphic - sama kayak DISPLAY bawaan game");
             ImGui::Separator();
             if (ImGui::Checkbox("Fullscreen", &configWindow.fullscreen)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save, gak pake Apply!
             ImGui::Separator();
             ImGui::Text("Zoom");
             ImGui::SetNextItemWidth(-1);
-            if (ImGui::SliderFloat("Zoom Lakitu", &g_LakituZoomDist, 200.0f, 2000.0f, "%.0f")) { configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save zoom!
-            if (ImGui::Button("Z+ (Zoom In)")) { g_LakituZoomDist -= 50.0f; if (g_LakituZoomDist < 200.0f) g_LakituZoomDist = 200.0f; configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save!
+            if (ImGui::SliderFloat("##zoomLakitu", &g_LakituZoomDist, 200.0f, 2000.0f, "%.0f")) { configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save zoom!
+            float halfBtn = (ImGui::GetContentRegionAvail().x - ImGui::GetStyle().ItemSpacing.x) * 0.5f;
+            if (ImGui::Button("Z+ (Zoom In)", ImVec2(halfBtn, 0))) { g_LakituZoomDist -= 50.0f; if (g_LakituZoomDist < 200.0f) g_LakituZoomDist = 200.0f; configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save!
             if (ImGui::IsItemActive()) { g_ZoomHold = 1; }
             ImGui::SameLine();
-            if (ImGui::Button("Z- (Zoom Out)")) { g_LakituZoomDist += 50.0f; if (g_LakituZoomDist > 2000.0f) g_LakituZoomDist = 2000.0f; configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save!
+            if (ImGui::Button("Z- (Zoom Out)", ImVec2(halfBtn, 0))) { g_LakituZoomDist += 50.0f; if (g_LakituZoomDist > 2000.0f) g_LakituZoomDist = 2000.0f; configZoom = g_LakituZoomDist; configfile_save(configfile_name()); } // Auto-save!
             if (ImGui::IsItemActive()) { g_ZoomHold = -1; }
             ImGui::Separator();
             ImGui::Text("Resolution");
             ImGui::SetNextItemWidth(-1);
             static float s_resScale = -1.0f; if (s_resScale < 0) { extern unsigned int g_resolutionScale; s_resScale = (float)g_resolutionScale; } // SYNC: slider ngikutin yang ke-save, bukan selalu 100
-            if (ImGui::SliderFloat("Resolution Scale", &s_resScale, 10.0f, 100.0f, "%.0f%%")) {
+            if (ImGui::SliderFloat("##resScale", &s_resScale, 10.0f, 100.0f, "%.0f%%")) {
                 // Step 5% - bulatin ke kelipatan 5
                 s_resScale = (float)((int)(s_resScale / 5.0f + 0.5f) * 5);
                 if (s_resScale < 10.0f) s_resScale = 10.0f;
@@ -476,21 +498,27 @@ void imgui_menu_frame() {
             if (ImGui::Checkbox("VSync", &configWindow.vsync)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save!
             ImGui::Checkbox("Show FPS", &g_showFps);
             if (ImGui::Checkbox("60 FPS (Interpolasi)", &config60Fps)) { configWindow.settings_changed = true; configfile_save(configfile_name()); } // Auto-save + pacing langsung diganti, gak perlu restart
-            ImGui::Text("Logic + audio tetep 30Hz, yang 60 cuma gambarnya.");
-            if (ImGui::Button("Shaders")) { g_showShaderWindow = true; }
+            ImGui::TextWrapped("Logic + audio tetep 30Hz, yang 60 cuma gambarnya.");
+            if (ImGui::Button("Shaders", ImVec2(-1, 0))) { g_showShaderWindow = true; }
             ImGui::Text("Scaling Filtering");
-            { const char* scalingFilters[] = { "Linear", "Nearest" }; int tmpScaling = (int)configScalingFiltering; if (ImGui::Combo("##scaling_filter", &tmpScaling, scalingFilters, 2)) { configScalingFiltering = (unsigned int)tmpScaling; configfile_save(configfile_name()); } }
+            { const char* scalingFilters[] = { "Linear", "Nearest" }; int tmpScaling = (int)configScalingFiltering; ImGui::SetNextItemWidth(-1);
+            if (ImGui::Combo("##scaling_filter", &tmpScaling, scalingFilters, 2)) { configScalingFiltering = (unsigned int)tmpScaling; configfile_save(configfile_name()); } }
             ImGui::Text("Texture Filtering");
             const char *filters[] = { "Nearest", "Linear" };
             int tmpFilter = (int)configFiltering;
+            ImGui::SetNextItemWidth(-1);
             if (ImGui::Combo("##filter", &tmpFilter, filters, 2)) { configFiltering = (unsigned int)tmpFilter; configfile_save(configfile_name()); } // Auto-save!
             if (ImGui::Checkbox("HUD", &configHUD)) { configfile_save(configfile_name()); } // Auto-save!
             ImGui::Spacing();
-            ImGui::Text("Auto-save: Graphic langsung ke-save, gak pake Apply!");
+            ImGui::TextWrapped("Auto-save: Graphic langsung ke-save, gak pake Apply!");
         }
         // Shader Manager window baru
         if (g_showShaderWindow) {
-            if (ImGui::Begin("Shaders", &g_showShaderWindow)) {
+            ImGui::SetNextWindowPos(ImVec2(disp.x * 0.5f, disp.y * 0.5f), ImGuiCond_Always, ImVec2(0.5f, 0.5f));
+            ImGui::SetNextWindowSize(ImVec2(disp.x * 0.84f, disp.y * 0.86f), ImGuiCond_Always);
+            if (ImGui::Begin("Shaders", &g_showShaderWindow,
+                             ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoResize |
+                             ImGuiWindowFlags_NoCollapse)) {
                 ImGui::Text("Shaders folder: files/shaders/");
                 if (ImGui::Button("Reload")) { post_shader_reload(); }
                 ImGui::SameLine();
@@ -534,15 +562,16 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 ImGui::Separator();
                 ImGui::Text("Add new shader:");
                 static char newName[64] = {0};
+                ImGui::SetNextItemWidth(ImGui::GetContentRegionAvail().x * 0.55f);
                 ImGui::InputText("##newshader", newName, sizeof(newName));
                 ImGui::SameLine();
                 if (ImGui::Button("Add")) { if (newName[0]) { char path[1024]; snprintf(path, sizeof(path), "%s/shaders/%s.glsl", sys_exe_path(), newName); FILE *w = fopen(path, "w"); if (w) { const char *def = "precision mediump float;\nvarying vec2 vUV;\nuniform sampler2D uTex;\nuniform vec2 uResolution;\nuniform vec2 uTexelSize;\nuniform sampler2D uLowTex;\nuniform sampler2D uPrevLowTex0;\nuniform sampler2D uPrevLowTex1;\nvoid main() {\n  vec4 c = texture2D(uTex, vUV);\n  // uResolution = resolusi layar, uTexelSize = 1.0/uResolution (buat AA/sharpen)\n  // uLowTex/uBlurTex = blur Kawase beneran 1/8 resolusi 5 iterasi, radius jauh (~110px @1080p) + halus (buat bloom)\n  // uPrevLowTex0/uPrevBlurTex0 = blur 1 frame lalu, uPrevLowTex1 = 2 frame lalu (ghost/motionblur)\n  // shader color-only (sample uTex cuma di vUV) otomatis di-fuse jadi 1 pass\n  // contoh bloom: vec3 bloom = texture2D(uLowTex, vUV).rgb;\n  gl_FragColor = c;\n}\n"; fputs(def, w); fclose(w); } newName[0] = 0; post_shader_scan(); } }
-                ImGui::Text("Edit file-nya di ZArchiver, terus Reload, gak perlu relog.");
+                ImGui::TextWrapped("Edit file-nya di ZArchiver, terus Reload, gak perlu relog.");
             }
             ImGui::End();
         }
         if (g_tab == 1) {
-            ImGui::Text("Audio - sama kayak AUDIO bawaan game");
+            ImGui::TextWrapped("Audio - sama kayak AUDIO bawaan game");
             ImGui::Separator();
             int tmpMaster = (int)configMasterVolume;
             int tmpMusic = (int)configMusicVolume;
@@ -581,7 +610,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::Text("Vertical Sensitivity");
             ImGui::SetNextItemWidth(-1);
             if (ImGui::SliderFloat("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
-            ImGui::Text("Default 1.0 = 18000 / 9000, Max 5.0");
+            ImGui::TextWrapped("Default 1.0 = 18000 / 9000, Max 5.0");
             ImGui::Separator();
             ImGui::Text("Analog Stick Sensitivity");
             ImGui::SetNextItemWidth(-1);
@@ -631,7 +660,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             }
             if (ImGui::Button("Reset Position")) { remove("/sdcard/Android/data/com.vdavid003.sm64port/files/user/btn_pos.txt"); extern int hasCustom[]; for (int i = 0; i < 32; i++) hasCustom[i] = 0; g_snapGrid = 1; g_gridSize = 50.0f; g_showCenter = 1; configfile_save(configfile_name()); }
         } else if (g_tab == 3) {
-            ImGui::Text("Hacks - sama kayak CHEATS bawaan game");
+            ImGui::TextWrapped("Hacks - sama kayak CHEATS bawaan game");
             ImGui::Separator();
             ImGui::Checkbox("Enable Cheats", &Cheats.EnableCheats);
             ImGui::Checkbox("Fly (hold A)", &Cheats.MoonJump);
@@ -665,21 +694,21 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         // Toggle menu: icon gear Nerd Font, lingkaran di kanan atas.
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         ImGuiIO &io = ImGui::GetIO();
-        float W = io.DisplaySize.x;
-        ImVec2 center(W - 64, 56);
-        float R = 38.0f;
+        ImVec2 center = gear_center(io.DisplaySize);
+        float R = gear_radius(io.DisplaySize);
         ImVec2 mp = io.MousePos;
         float dx = mp.x - center.x, dy = mp.y - center.y;
-        bool hover = (dx * dx + dy * dy <= (R + 6) * (R + 6));
+        bool hover = (dx * dx + dy * dy <= (R + 8) * (R + 8));
         dl->AddCircleFilled(center, R, hover ? IM_COL32(40, 90, 160, 235)
                                               : IM_COL32(18, 28, 44, 215), 48);
         dl->AddCircle(center, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
         const char *gear = "\xEF\x80\x93"; // nf-fa-gear
-        ImVec2 ts = ImGui::CalcTextSize(gear);
-        float gearScale = 1.6f;
-        dl->AddText(ImGui::GetFont(), ImGui::GetFontSize() * gearScale,
-                    ImVec2(center.x - ts.x * gearScale * 0.5f,
-                           center.y - ts.y * gearScale * 0.5f),
+        // Ukur glyph di ukuran gambarnya sendiri biar center-nya presisi,
+        // jangan CalcTextSize skala font lalu dikali skala lain.
+        float gearSize = R * 1.05f;
+        ImVec2 ts = ImGui::GetFont()->CalcTextSizeA(gearSize, FLT_MAX, 0.0f, gear);
+        dl->AddText(ImGui::GetFont(), gearSize,
+                    ImVec2(center.x - ts.x * 0.5f, center.y - ts.y * 0.5f),
                     IM_COL32(255, 255, 255, 255), gear);
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
     }

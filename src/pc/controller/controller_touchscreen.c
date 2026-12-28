@@ -87,7 +87,7 @@ static float s_titleTouchStartY = 0.0f;
 float g_titleHeadTouchX = 0.0f; // koordinat kursor menu, sama kayak klik
 float g_titleHeadTouchY = 0.0f;
 // ROMBAK HUD: virtual control dihapus, sisa gerak + kamera.
-// Gerak: 40% layar kiri, analog auto-center di titik jari pertama, TANPA
+// Gerak: 40% layar kiri, analog diam di titik jari pertama nekan, TANPA
 // tampilan analog. Kamera: drag area kanan (di imgui_menu.cpp, tetap).
 static int s_moveFinger = 0;
 int g_joyActive = 0;
@@ -198,20 +198,11 @@ void touch_motion(struct TouchEvent* event) {
         float dx, dy, len;
         s_moveCurX = CORRECT_TOUCH_X(event->x);
         s_moveCurY = CORRECT_TOUCH_Y(event->y);
-        // Auto-center ngikut: jari keluar radius analog, center-nya geser
-        // ngikutin biar arah tetap kebaca tanpa mentok.
-        dx = s_moveCurX - s_moveOriginX;
-        dy = s_moveCurY - s_moveOriginY;
-        len = sqrtf(dx * dx + dy * dy);
-        if (len > 140.0f) {
-            s_moveOriginX = s_moveCurX - dx / len * 140.0f;
-            s_moveOriginY = s_moveCurY - dy / len * 140.0f;
-        }
-        // Buat tampilan joystick: posisi ternormalisasi layar
+        // Analog DIAM di posisi pertama jari nekan: origin tidak pernah
+        // geser ngikutin jari. Jari keluar radius = stick mentok, knob
+        // visual di-clamp di tepi base (di imgui_menu.cpp).
+        (void)dx; (void)dy; (void)len;
         g_joyCurNX = event->x; g_joyCurNY = event->y;
-        { float ow = (float)(RIGHT_EDGE - LEFT_EDGE);
-          g_joyOriginNX = (s_moveOriginX - LEFT_EDGE) / ow;
-          g_joyOriginNY = s_moveOriginY / SCREEN_HEIGHT_API; }
     }
 }
 
