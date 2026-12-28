@@ -150,7 +150,15 @@ void imgui_menu_process_event(void *ev) {
         if (g_showDialogLog) { g_showDialogLog = false; return; }
         if (g_imgui_visible) { g_imgui_visible = false; return; }
         { extern int gBackClosePause;
-          gBackClosePause = 1; } // pause screen yang konsumsi
+          extern int gameplay_active(void);
+          extern void touchscreen_pulse_button(int);
+          if (gameplay_active()) {
+              // Lagi gameplay, tidak pause: back = buka pause menu
+              // (START), bukan buka pengaturan ImGui.
+              touchscreen_pulse_button(0x1000); // START_BUTTON
+          } else {
+              gBackClosePause = 1; // pause screen yang konsumsi
+          } }
         return;
     }
     if (event->type == SDL_FINGERDOWN || event->type == SDL_FINGERMOTION || event->type == SDL_FINGERUP) {
@@ -288,10 +296,13 @@ int imgui_menu_open(void) { return (g_imgui_visible || g_showDialogLog) ? 1 : 0;
 static void big_close_hitbox(bool *visible) {
     ImVec2 wp = ImGui::GetWindowPos();
     ImVec2 ws = ImGui::GetWindowSize();
-    float hit = ImGui::GetFrameHeight() * 1.9f;
+    // Hitbox close digedein jauh: lebar 3.4x, tinggi 2.4x frame,
+    // nempel pojok kanan atas window di atas X aslinya.
+    float hitW = ImGui::GetFrameHeight() * 3.4f;
+    float hitH = ImGui::GetFrameHeight() * 2.4f;
     ImVec2 saved = ImGui::GetCursorScreenPos();
-    ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - hit, wp.y));
-    if (ImGui::InvisibleButton("##closeHit", ImVec2(hit, hit))) *visible = false;
+    ImGui::SetCursorScreenPos(ImVec2(wp.x + ws.x - hitW, wp.y));
+    if (ImGui::InvisibleButton("##closeHit", ImVec2(hitW, hitH))) *visible = false;
     ImGui::SetCursorScreenPos(saved);
 }
 static bool g_showFps = false;
