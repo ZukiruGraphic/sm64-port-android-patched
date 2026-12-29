@@ -63,7 +63,7 @@ struct ControlElement {
 static struct ControlElement *ControlElements = ControlElementsDefault;
 int g_editButtonMode = 0;
 int g_snapGrid = 1;
-float g_gridSize = 24.0f; // default grid 24dp, range 2..256
+float g_gridSize = 16.0f; // default grid 16dp, range 2..256
 static int ControlElementsLength = sizeof(ControlElementsDefault)/sizeof(struct ControlElement);
 
 // UI CLICKABLE MENU: tap layar di title/file-select = klik item di titik itu.

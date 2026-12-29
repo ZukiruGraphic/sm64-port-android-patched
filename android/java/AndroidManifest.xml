@@ -22,8 +22,8 @@
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zukiru.sm64port"
-    android:versionCode="19"
-    android:versionName="4.2.7"
+    android:versionCode="20"
+    android:versionName="4.2.8"
     android:installLocation="internalOnly">
 
     <uses-sdk

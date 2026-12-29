@@ -100,6 +100,7 @@ float        configSensH         = 1.0f;
 extern int g_snapGrid;
 extern float g_gridSize;
 static int configGrid24Migrated = 0; // migrasi sekali default grid lama 64 -> 24
+static int configGrid16Migrated = 0; // migrasi sekali default grid 24 -> 16
 float configLayoutX[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutY[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutScale[7] = {1,1,1,1,1,1,1};
@@ -147,6 +148,7 @@ static const struct ConfigOption options[] = {
     {.name = "snap_grid", .type = CONFIG_TYPE_BOOL, .boolValue = &g_snapGrid},
     {.name = "grid_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &g_gridSize},
     {.name = "grid_default_24_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configGrid24Migrated},
+    {.name = "grid_default_16_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configGrid16Migrated},
     {.name = "layout_a_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[0]},
     {.name = "layout_a_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[0]},
     {.name = "layout_b_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[1]},
@@ -321,7 +323,7 @@ void configfile_load(const char *filename) {
     if (file == NULL) {
         // Create a new config file and save defaults
         printf("Config file '%s' not found. Creating it.\n", filename);
-        configGrid24Migrated = 1; // config baru langsung default 24
+        configGrid24Migrated = 1; configGrid16Migrated = 1; // config baru langsung default 16
         configfile_save(filename);
         return;
     }
@@ -381,12 +383,20 @@ void configfile_load(const char *filename) {
     }
 
     fclose(file);
-    // Default grid berubah 64 -> 24: config lama yang masih persis
-    // di default lama ikut pindah sekali saja; pilihan user sesudah
-    // itu (termasuk balik ke 64) tidak disentuh lagi.
+    // Default grid berubah 64 -> 24 -> 16: config yang masih persis
+    // di default lama yang belum disentuh ikut pindah sekali saja.
+    // 64 cuma dimigrasi kalau config-nya memang dari sebelum migrasi
+    // 24 (64 yang dipilih sengaja sesudah itu dipertahankan); nilai
+    // lain pilihan user tidak disentuh. 24 yang dipilih sengaja di
+    // v4.2.7 tidak bisa dibedakan dari default-nya, jadi ikut ke 16
+    // sekali ini saja, sesudah itu bebas dipilih lagi.
     if (!configGrid24Migrated) {
         if (g_gridSize == 64.0f) g_gridSize = 24.0f;
         configGrid24Migrated = 1;
+    }
+    if (!configGrid16Migrated) {
+        if (g_gridSize == 24.0f) g_gridSize = 16.0f;
+        configGrid16Migrated = 1;
     }
     configfile_save(filename); // normalisasi SuperMario64/sm64config.txt
 }

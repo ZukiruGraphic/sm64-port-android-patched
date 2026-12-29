@@ -80,7 +80,7 @@ extern "C" int g_snapGrid;
 extern "C" float g_gridSize;
 extern float configLayoutX[7], configLayoutY[7], configLayoutScale[7], configLayoutOpacity[7];
 extern float configJoySize, configJoyOpacity;
-static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog 4=Log 5=Settings 6=Pause
+static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog 4=Log 5=Settings 6=Pause 7=Minimap (locked)
 static bool s_toolsMinimized = false;
 static ImVec2 s_toolsPos(24, 24), s_toolsSize(640, 640);
 static bool s_toolsWasOpen = false; // false = buka berikutnya reset ke posisi default
@@ -92,7 +92,7 @@ static float layout_dp_scale(void){ float sc=ImGui::GetIO().FontGlobalScale; ret
 // yang dilihat di editor = yang dipakai pas gameplay.
 // PPSSPP TouchControlLayoutScreen: grid origin = screen center, anchor =
 // control center, snap = center + trunc((pos-center)/grid)*grid (fmod
-// toward center, bukan round/floor). Grid dalam dp, default 24, 2..256.
+// toward center, bukan round/floor). Grid dalam dp, default 16, 2..256.
 static ImVec2 layout_snap(ImVec2 pos, ImVec2 disp){
     if(!g_snapGrid) return pos;
     float sc=layout_dp_scale(); float g=g_gridSize; if(g<2)g=2; if(g>256)g=256;
@@ -100,7 +100,15 @@ static ImVec2 layout_snap(ImVec2 pos, ImVec2 disp){
     q.x=c.x+truncf((q.x-c.x)/g)*g; q.y=c.y+truncf((q.y-c.y)/g)*g;
     return ImVec2(q.x*sc,q.y*sc);
 }
+static float minimap_radius(ImVec2 disp);
+static float minimap_top_padding(ImVec2 disp);
+static float hud_right_padding(ImVec2 disp);
 static void layout_element_pos(ImVec2 disp,int i,ImVec2*c,float*r){
+    if(i==7){ // Minimap: posisi/skala gameplay persis, dikunci di editor
+        *r=minimap_radius(disp);
+        *c=ImVec2(disp.x-*r-hud_right_padding(disp), *r+minimap_top_padding(disp));
+        return;
+    }
     if(i<3){ action_button_pos(disp,i,c,r); return; }
     if(i==3){
         *r=120.0f*configJoySize;
@@ -440,9 +448,12 @@ void imgui_menu_process_event(void *ev) {
                   return; // motion/up tanpa down di panel: bukan gestur panel
               }
               if(event->type==SDL_FINGERDOWN && s_layoutFinger==(SDL_FingerID)-1){
-                  for(int i=6;i>=0;i--){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+                  for(int i=7;i>=0;i--){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
-                      if(dx*dx+dy*dy<=r*r*1.44f){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
+                      float hitR2=r*r*(i==7?1.0f:1.44f); // minimap hitbox persis lingkarannya
+                      if(dx*dx+dy*dy<=hitR2){
+                          if(i==7){ s_layoutSel=7; break; } // minimap locked: cuma kepilih, drag tidak pernah mulai
+                          touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
                   ImVec2 pos(s_layoutStartCenter.x+(px-s_layoutStartFinger.x), s_layoutStartCenter.y+(py-s_layoutStartFinger.y));
                   pos=layout_snap(pos,disp);
@@ -860,8 +871,15 @@ void imgui_menu_frame() {
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
     {
-      if (g_editButtonMode && g_snapGrid) {
+      if (g_editButtonMode) {
+        // Layer editor: game + HUD native ori di bawah, frame hitam
+        // semi transparan 20% menuhin layar di atasnya, grid di atas
+        // frame itu, lalu semua HUD custom (minimap/analog background
+        // drawlist sesudah ini + icon/panel foreground) di depan grid.
+        // Overlay cuma gambar, tidak menangkap input editor sama sekali.
         ImDrawList* dl = ImGui::GetBackgroundDrawList(); ImVec2 sz=ImGui::GetIO().DisplaySize;
+        dl->AddRectFilled(ImVec2(0,0),sz,IM_COL32(0,0,0,51)); // hitam opasitas 20%
+        if (g_snapGrid) {
         float step=g_gridSize*layout_dp_scale(); if(step<2)step=2;
         float cx=sz.x*0.5f, cy=sz.y*0.5f;
         for(float x=cx; x<sz.x; x+=step) dl->AddLine(ImVec2(x,0),ImVec2(x,sz.y),IM_COL32(255,255,255,64),1.0f);
@@ -870,6 +888,7 @@ void imgui_menu_frame() {
         for(float y=cy-step; y>0; y-=step) dl->AddLine(ImVec2(0,y),ImVec2(sz.x,y),IM_COL32(255,255,255,64),1.0f);
         dl->AddLine(ImVec2(cx,0),ImVec2(cx,sz.y),IM_COL32(255,255,255,180),3.0f);
         dl->AddLine(ImVec2(0,cy),ImVec2(sz.x,cy),IM_COL32(255,255,255,180),3.0f);
+        }
       } }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
 
@@ -1576,8 +1595,18 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
     {
       if (g_editButtonMode) {
         ImVec2 disp=ImGui::GetIO().DisplaySize; ImDrawList* dl=ImGui::GetForegroundDrawList();
-        const char* labels[7]={"A","B","Z","Analog","Log","Settings","Pause"};
+        const char* labels[8]={"A","B","Z","Analog","Log","Settings","Pause","Minimap"};
         float sc=layout_dp_scale();
+        // Minimap bagian editor tapi dikunci: digelapin + icon kunci
+        // (cuma minimap yang pakai icon ini), posisi/skala tidak berubah.
+        // Digambar sebelum lingkaran elemen lain biar elemen yang
+        // numpuk di atas minimap tetap terang di depannya.
+        { ImVec2 c; float r; layout_element_pos(disp,7,&c,&r);
+          dl->AddCircleFilled(c,r,IM_COL32(0,0,0,145),64);
+          dl->AddCircle(c,r,s_layoutSel==7?IM_COL32(255,220,80,255):IM_COL32(120,130,145,255),64,s_layoutSel==7?5.0f:3.0f);
+          ImGuiExt::DrawIconCentered(dl,ImVec2(c.x,c.y-r*0.14f),r*0.55f,"\xEF\x80\xA3",IM_COL32(255,255,255,235)); // nf-fa-lock
+          ImVec2 ts=ImGui::CalcTextSize(labels[7]); dl->AddText(ImVec2(c.x-ts.x*0.5f,c.y+r*0.34f),IM_COL32(255,255,255,220),labels[7]);
+        }
         for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
             float op=i==3?configJoyOpacity:configLayoutOpacity[i]; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
             int a=(int)(op*255.0f);
@@ -1636,8 +1665,8 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                     if(s_layoutSel==3&&configAnalogAutoCenter) s_layoutSel=0;
                     // Tombol pemilih elemen: grid sama lebar, tinggi
                     // default kayak button Pengaturan.
-                    int visible[7], nv=0;
-                    for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; visible[nv++]=i; }
+                    int visible[8], nv=0;
+                    for(int i=0;i<8;i++){ if(i==3&&configAnalogAutoCenter) continue; visible[nv++]=i; }
                     int cols=nv<4?nv:4;
                     float selW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x*(cols-1))/cols;
                     float selH=0.0f; // tinggi frame default
@@ -1652,18 +1681,24 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                         if(ImGui::Button(labels[i],ImVec2(selW,selH))) s_layoutSel=i;
                         if(sel) ImGui::PopStyleColor(3);
                     }
-                    ImGui::Text("Selected: %s",labels[s_layoutSel]);
-                    float* scalePtr=s_layoutSel==3?&configJoySize:&configLayoutScale[s_layoutSel];
-                    float* opPtr=s_layoutSel==3?&configJoyOpacity:&configLayoutOpacity[s_layoutSel];
+                    bool layoutLocked=(s_layoutSel==7); // minimap: posisi/skala/opacity dikunci
+                    ImGui::Text("Selected: %s%s",labels[s_layoutSel],layoutLocked?" (Locked)":"");
+                    if(layoutLocked) ImGui::TextWrapped("Minimap is locked for now: its position and scale cannot be changed yet.");
+                    static float lockedScale=1.0f, lockedOpacity=1.0f;
+                    float* scalePtr=layoutLocked?&lockedScale:(s_layoutSel==3?&configJoySize:&configLayoutScale[s_layoutSel]);
+                    float* opPtr=layoutLocked?&lockedOpacity:(s_layoutSel==3?&configJoyOpacity:&configLayoutOpacity[s_layoutSel]);
+                    ImGui::BeginDisabled(layoutLocked);
                     ImGui::Text("Resize"); ImGui::SetNextItemWidth(-1);
-                    if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")) layout_save();
+                    if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")&&!layoutLocked) layout_save();
                     ImGui::Text("Opacity"); ImGui::SetNextItemWidth(-1);
-                    if(slider_float("##layoutOpacity",opPtr,0.1f,1.0f,"%.2f")) layout_save();
+                    if(slider_float("##layoutOpacity",opPtr,0.1f,1.0f,"%.2f")&&!layoutLocked) layout_save();
+                    ImGui::EndDisabled();
                     bool snap=g_snapGrid!=0;
                     if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
                     ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
                     if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
-                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=0.60f;} configJoySize=1;configJoyOpacity=0.60f;g_snapGrid=1;g_gridSize=24;layout_save(); }
+                    // Reset Layout TIDAK ngereset toggle Snap to Grid / nilai grid.
+                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=0.60f;} configJoySize=1;configJoyOpacity=0.60f;layout_save(); }
                 }
                 ImGui::EndChild();
             }
