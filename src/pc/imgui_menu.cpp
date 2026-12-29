@@ -87,14 +87,8 @@ static SDL_FingerID s_toolsFinger = (SDL_FingerID)-1; // jari pemilik panel Layo
 static SDL_FingerID s_layoutFinger = (SDL_FingerID)-1;
 static ImVec2 s_layoutStartCenter, s_layoutStartFinger;
 static float layout_dp_scale(void){ float sc=ImGui::GetIO().FontGlobalScale; return sc>0?sc:1.0f; }
-// Representasi elemen di editor digedein biar gampang dilihat/dipegang:
-// radius gambar+hitbox = max(1.3x ukuran asli, 32dp). Ukuran asli HUD
-// tidak berubah, tetap digambar sebagai lingkaran dalam. Pusat elemen
-// (anchor snap) sama persis, jadi posisi hasil drag tidak bergeser.
-static float layout_editor_radius(float r){
-    float er=r*1.3f; float minR=32.0f*layout_dp_scale();
-    return er>minR?er:minR;
-}
+// Elemen editor digambar persis ukuran HUD aslinya (tidak digedein):
+// yang dilihat di editor = yang dipakai pas gameplay.
 // PPSSPP TouchControlLayoutScreen: grid origin = screen center, anchor =
 // control center, snap = center + trunc((pos-center)/grid)*grid (fmod
 // toward center, bukan round/floor). Grid dalam dp, default 64, 2..256.
@@ -447,8 +441,7 @@ void imgui_menu_process_event(void *ev) {
               if(event->type==SDL_FINGERDOWN && s_layoutFinger==(SDL_FingerID)-1){
                   for(int i=6;i>=0;i--){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
-                      float er=layout_editor_radius(r)*1.15f; // hitbox ikut visual editor yang digedein
-                      if(dx*dx+dy*dy<=er*er){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
+                      if(dx*dx+dy*dy<=r*r*1.44f){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
                   ImVec2 pos(s_layoutStartCenter.x+(px-s_layoutStartFinger.x), s_layoutStartCenter.y+(py-s_layoutStartFinger.y));
                   pos=layout_snap(pos,disp);
@@ -664,6 +657,7 @@ static ImVec2 gear_center(ImVec2 disp) {
     return ImVec2(disp.x - R - hud_right_padding(disp), mapBottom + gap + R);
 }
 bool imgui_wants_capture() {
+    if (g_editButtonMode) return false; // editor: HUD icon tidak menangkap input
     ImGuiIO &io = ImGui::GetIO();
     if (!g_imgui_visible) {
         ImVec2 p = io.MousePos;
@@ -1524,7 +1518,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         ImVec2 mp = io.MousePos;
         ImVec2 gearC; float R; layout_element_pos(io.DisplaySize, 5, &gearC, &R);
         float dx = mp.x - gearC.x, dy = mp.y - gearC.y;
-        bool hover = (dx * dx + dy * dy <= (R + 8) * (R + 8));
+        bool hover = !g_editButtonMode && (dx * dx + dy * dy <= (R + 8) * (R + 8)); // editor: icon cuma di-drag, tap tidak membuka settings
         int gearA=(int)(configLayoutOpacity[5]*255.0f); if(gearA<0)gearA=0; if(gearA>255)gearA=255;
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
@@ -1540,7 +1534,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         // Urutan kiri->kanan: chat log, settings (gear), pause.
         ImVec2 pc; float pR; layout_element_pos(io.DisplaySize, 6, &pc, &pR);
         dx = mp.x - pc.x; dy = mp.y - pc.y;
-        bool hoverPause = (dx * dx + dy * dy <= (pR + 8) * (pR + 8));
+        bool hoverPause = !g_editButtonMode && (dx * dx + dy * dy <= (pR + 8) * (pR + 8)); // editor: tap tidak pause
         int pauseA=(int)(configLayoutOpacity[6]*255.0f); if(pauseA<0)pauseA=0; if(pauseA>255)pauseA=255;
         dl->AddCircleFilled(pc, pR, hoverPause ? IM_COL32(40, 90, 160, pauseA)
                                               : IM_COL32(18, 28, 44, pauseA), 48);
@@ -1553,7 +1547,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         }
         ImVec2 lc; float lR; layout_element_pos(io.DisplaySize, 4, &lc, &lR);
         dx = mp.x - lc.x; dy = mp.y - lc.y;
-        bool hoverLog = (dx * dx + dy * dy <= (lR + 8) * (lR + 8));
+        bool hoverLog = !g_editButtonMode && (dx * dx + dy * dy <= (lR + 8) * (lR + 8)); // editor: tap tidak membuka log
         int logA=(int)(configLayoutOpacity[4]*255.0f); if(logA<0)logA=0; if(logA>255)logA=255;
         dl->AddCircleFilled(lc, lR, hoverLog ? IM_COL32(40, 90, 160, logA)
                                             : IM_COL32(18, 28, 44, logA), 48);
@@ -1584,16 +1578,12 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         const char* labels[7]={"A","B","Z","Analog","Log","Settings","Pause"};
         float sc=layout_dp_scale();
         for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
-            float er=layout_editor_radius(r); // visual editor lebih gede dari HUD asli
             float op=i==3?configJoyOpacity:configLayoutOpacity[i]; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
             int a=(int)(op*255.0f);
-            dl->AddCircleFilled(c,er,IM_COL32(20,30,50,a),48);
-            dl->AddCircle(c,er,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?6.0f:4.0f);
-            dl->AddCircle(c,r,IM_COL32(255,255,255,110),48,2.0f); // lingkaran dalam = ukuran asli HUD
-            float fs=er*0.55f; if(fs<18.0f*sc)fs=18.0f*sc; if(fs>30.0f*sc)fs=30.0f*sc;
-            ImFont* font=ImGui::GetFont(); ImVec2 ts=font->CalcTextSizeA(fs,1.0e9f,0.0f,labels[i]);
-            dl->AddText(font,fs,ImVec2(c.x-ts.x*0.5f,c.y-ts.y*0.5f),IM_COL32(255,255,255,255),labels[i]);
-            dl->AddCircleFilled(c,6.0f,IM_COL32(255,255,255,255),16);
+            dl->AddCircleFilled(c,r,IM_COL32(20,30,50,a),48);
+            dl->AddCircle(c,r,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?5.0f:3.0f);
+            ImVec2 ts=ImGui::CalcTextSize(labels[i]); dl->AddText(ImVec2(c.x-ts.x*0.5f,c.y-ts.y*0.5f),IM_COL32(255,255,255,255),labels[i]);
+            dl->AddCircleFilled(c,4.0f,IM_COL32(255,255,255,255),16);
         }
         // Panel Layout Tools: lebih lebar (maks 320dp), tinggi dibatasi
         // maks 64% layar / 360dp, isi scroll cuma lewat scrollbar
@@ -1620,11 +1610,10 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoScrollWithMouse)){
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
             ImGuiStyle& style=ImGui::GetStyle();
-            // Item panel digedein: frame lebih tinggi (slider/checkbox
-            // hitbox lebih besar) dan scrollbar lebih lebar.
-            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(style.FramePadding.x,style.FramePadding.y*1.6f));
-            ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize,style.ScrollbarSize*1.25f);
-            float btnH=ImGui::GetFrameHeight()*1.25f;
+            // Item panel persis ukuran window Pengaturan: frame padding,
+            // scrollbar, dan tinggi button/slider/checkbox default
+            // (tidak digedein). Hitbox tetap selebar item-nya.
+            float btnH=0.0f; // 0 = tinggi frame default, sama kayak Pengaturan
             float halfW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x)*0.5f;
             if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize",ImVec2(halfW,btnH))) s_toolsMinimized=!s_toolsMinimized;
             ImGui::SameLine();
@@ -1633,14 +1622,15 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 // Satu-satunya jalan scroll: thumb/track scrollbar ini.
                 // drag_scroll_lerp sengaja TIDAK dipanggil di sini.
                 if(ImGui::BeginChild("##layoutScroll",ImVec2(0,0),false,ImGuiWindowFlags_AlwaysVerticalScrollbar|ImGuiWindowFlags_NoScrollWithMouse)){
-                    ImGui::TextWrapped("Move: drag tombol di layar. Lingkaran dalam = ukuran asli HUD.");
+                    ImGui::TextWrapped("Move: drag tombol di layar.");
                     if(s_layoutSel==3&&configAnalogAutoCenter) s_layoutSel=0;
-                    // Tombol pemilih elemen: grid sama lebar, hitbox gede.
+                    // Tombol pemilih elemen: grid sama lebar, tinggi
+                    // default kayak button Pengaturan.
                     int visible[7], nv=0;
                     for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; visible[nv++]=i; }
                     int cols=nv<4?nv:4;
                     float selW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x*(cols-1))/cols;
-                    float selH=ImGui::GetFrameHeight()*1.35f;
+                    float selH=0.0f; // tinggi frame default
                     for(int k=0;k<nv;k++){ int i=visible[k];
                         if(k%cols) ImGui::SameLine();
                         bool sel=(i==s_layoutSel);
@@ -1667,7 +1657,6 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 }
                 ImGui::EndChild();
             }
-            ImGui::PopStyleVar(2);
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
         }
         ImGui::End();
