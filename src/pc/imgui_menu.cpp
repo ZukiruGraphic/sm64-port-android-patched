@@ -81,6 +81,8 @@ extern float configSensH;
 extern float configSensV;
 extern float configAnalogSens;
 extern int configInvertY;
+extern int configInvertX;
+extern int configAnalogAutoCenter;
 extern "C" float g_LakituZoomDist;
 extern float configZoom; // Zoom Lakitu dari Z+ / Z- baru, bukan DPad game
 extern "C" int g_ZoomHold; // -1 = Z- tahan, 0 = diam, 1 = Z+ tahan
@@ -370,7 +372,7 @@ void imgui_menu_process_event(void *ev) {
                   ImGui_ImplSDL2_ProcessEvent(event); return;
               }
               if(event->type==SDL_FINGERDOWN){
-                  for(int i=3;i>=0;i--){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+                  for(int i=(configAnalogAutoCenter?2:3);i>=0;i--){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
                       if(dx*dx+dy*dy<=r*r*1.44f){ s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
@@ -449,7 +451,11 @@ void imgui_menu_process_event(void *ev) {
         else if (event->type == SDL_FINGERDOWN) {
             // Block 40% kiri buat joystick + bedain jari pake fingerId
             // Kalo jari kamera udah ada, jangan timpa sama jari joystick / jari kedua
-            if (io.WantCaptureMouse || event->tfinger.x < 0.4f || s_camFingerId != 0) {
+            ImVec2 joyC; float joyR; layout_element_pos(ImVec2((float)w,(float)h),3,&joyC,&joyR);
+            float joyPx=event->tfinger.x*w-joyC.x, joyPy=event->tfinger.y*h-joyC.y;
+            bool joyBlock = configAnalogAutoCenter ? (event->tfinger.x < 0.4f)
+                                                   : (joyPx*joyPx+joyPy*joyPy <= joyR*joyR);
+            if (io.WantCaptureMouse || joyBlock || s_camFingerId != 0) {
                 // Bukan jari kamera, biarin
             } else {
                 s_camFingerId = event->tfinger.fingerId;
@@ -464,7 +470,7 @@ void imgui_menu_process_event(void *ev) {
             s_camDySmooth = s_camDySmooth * 0.45f + dyRaw * 0.55f;
             float dx = s_camDxSmooth;
             float dy = s_camDySmooth;
-            g_camDragYaw -= dx * 18000.0f * configSensH; // 12000, naik 1.5x dari 8000, biar lebih sensitif! // 8000, dari 80000 kegedean 10x = mental! // 10x (8000*10) // 3x, dikurangi dari 3.5x // 3.5x (8000*3.5), turun dari 30x, 30x kegedean // 30x (8000*30) // x10 (8000*10) // 5x (8000*5)
+            g_camDragYaw -= dx * 18000.0f * configSensH * (configInvertX ? -1.0f : 1.0f); // 12000, naik 1.5x dari 8000, biar lebih sensitif! // 8000, dari 80000 kegedean 10x = mental! // 10x (8000*10) // 3x, dikurangi dari 3.5x // 3.5x (8000*3.5), turun dari 30x, 30x kegedean // 30x (8000*30) // x10 (8000*10) // 5x (8000*5)
             g_camDragPitch += dy * 9000.0f * configSensV * (configInvertY ? -1.0f : 1.0f); // 6000, naik 1.5x dari 4000! // 4000, dari 40000! // 10x (4000*10) // 3x, dikurangi dari 3.5x // 3.5x (4000*3.5) // 30x (4000*30) // x10 (4000*10) // 5x (4000*5)
             s_lastFingerX = event->tfinger.x;
             s_lastFingerY = event->tfinger.y;
@@ -993,7 +999,7 @@ void imgui_menu_frame() {
         extern float configJoySize, configJoyOpacity;
         extern int gameplay_active(void);
         // Dialog/cutscene: joystick tidak muncul.
-        if (g_joyActive && gameplay_active()) {
+        if (gameplay_active() && (!configAnalogAutoCenter || g_joyActive)) {
             static unsigned int s_joyBaseTex = 0, s_joyKnobTex = 0;
             if (!s_joyBaseTex) {
                 glGenTextures(1, &s_joyBaseTex); glBindTexture(GL_TEXTURE_2D, s_joyBaseTex);
@@ -1012,8 +1018,10 @@ void imgui_menu_frame() {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
             float baseR = 120.0f * configJoySize;
             float knobR = 52.0f * configJoySize;
-            ImVec2 center(g_joyOriginNX * disp.x, g_joyOriginNY * disp.y);
-            ImVec2 cur(g_joyCurNX * disp.x, g_joyCurNY * disp.y);
+            ImVec2 center;
+            if (configAnalogAutoCenter) center = ImVec2(g_joyOriginNX * disp.x, g_joyOriginNY * disp.y);
+            else { float lr; layout_element_pos(disp, 3, &center, &lr); }
+            ImVec2 cur = g_joyActive ? ImVec2(g_joyCurNX * disp.x, g_joyCurNY * disp.y) : center;
             float dx = cur.x - center.x, dy = cur.y - center.y;
             float len = sqrtf(dx * dx + dy * dy);
             float maxOff = baseR - knobR * 0.4f;
@@ -1212,13 +1220,20 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::Text("Vertical Sensitivity"); ImGui::SetNextItemWidth(-1);
             if (slider_float("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) configfile_save(configfile_name());
             ImGui::TextWrapped("Default 1.0, Max 5.0");
+            bool invertX = configInvertX != 0;
+            if (ImGui::Checkbox("Invert X", &invertX)) { configInvertX = invertX ? 1 : 0; configfile_save(configfile_name()); }
+            ImGui::SameLine();
             bool invertY = configInvertY != 0;
             if (ImGui::Checkbox("Invert Y", &invertY)) { configInvertY = invertY ? 1 : 0; configfile_save(configfile_name()); }
             ImGui::Separator(); ImGui::Text("Analog Stick Sensitivity"); ImGui::SetNextItemWidth(-1);
             if (slider_float("##analogSens", &configAnalogSens, 0.5f, 3.0f, "%.1f")) configfile_save(configfile_name());
             ImGui::Separator(); ImGui::Text("Touch Layout");
-            ImGui::TextWrapped("Move / Resize / Opacity tombol A, B, Z dan analog, snap to grid anchor center.");
-            if (ImGui::Button("Open Touch Layout Editor", ImVec2(-1, 0))) { g_editButtonMode = 1; g_imgui_visible = false; }
+            bool autoCenter = configAnalogAutoCenter != 0;
+            if (ImGui::Checkbox("Auto Center Analog", &autoCenter)) { configAnalogAutoCenter = autoCenter ? 1 : 0; if (autoCenter && s_layoutSel == 3) s_layoutSel = 0; configfile_save(configfile_name()); }
+            ImGui::TextWrapped(configAnalogAutoCenter
+                ? "Analog floating di area kiri layar dan auto-hide kalau tidak dipakai."
+                : "Analog selalu tampil di posisi layout editor; hitbox gerak hanya di analog.");
+            if (ImGui::Button("Open Touch Layout Editor", ImVec2(-1, 0))) { if (configAnalogAutoCenter && s_layoutSel == 3) s_layoutSel = 0; g_editButtonMode = 1; g_imgui_visible = false; }
         } else if (g_tab == 3) {
             ImGui::TextWrapped("Hacks - sama kayak CHEATS bawaan game");
             ImGui::Separator();
@@ -1444,7 +1459,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
       if (g_editButtonMode) {
         ImVec2 disp=ImGui::GetIO().DisplaySize; ImDrawList* dl=ImGui::GetForegroundDrawList();
         const char* labels[4]={"A","B","Z","Analog"};
-        for(int i=0;i<4;i++){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+        for(int i=0;i<(configAnalogAutoCenter?3:4);i++){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
             float op=i<3?configLayoutOpacity[i]:configJoyOpacity; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
             int a=(int)(op*255.0f);
             dl->AddCircleFilled(c,r,IM_COL32(20,30,50,a),48);
@@ -1459,7 +1474,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize")) s_toolsMinimized=!s_toolsMinimized;
             if(!s_toolsMinimized){
                 ImGui::Text("Move: drag tombol di layar");
-                for(int i=0;i<4;i++){ if(i)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
+                for(int i=0;i<(configAnalogAutoCenter?3:4);i++){ if(i)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
                 ImGui::Text("Selected: %s",labels[s_layoutSel]);
                 float* scalePtr=s_layoutSel<3?&configLayoutScale[s_layoutSel]:&configJoySize;
                 float* opPtr=s_layoutSel<3?&configLayoutOpacity[s_layoutSel]:&configJoyOpacity;

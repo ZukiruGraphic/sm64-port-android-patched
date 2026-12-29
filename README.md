@@ -8,7 +8,7 @@ An Android port of Super Mario 64 based on the sm64ex decompilation, with 60 FPS
 
 Get the latest APK from the [Releases](https://github.com/ZukiruGraphic/sm64-port-android-patched/releases) page.
 
-- Current version: **4.2.0**
+- Current version: **4.2.1**
 - Package: `com.zukiru.sm64port`
 - Architecture: arm64-v8a
 - Requirement: Android device plus your own US Super Mario 64 ROM (`.z64`, or a `.zip` containing a `.z64`). EU and JP ROMs are rejected.
@@ -38,7 +38,7 @@ Save data, configuration, and shaders live in `/storage/emulated/0/SuperMario64/
 
 - **60 FPS interpolation** — game logic and audio stay at 30 Hz; only rendering is interpolated to 60 FPS, so gameplay speed and sound stay correct.
 - **Custom camera** — free-orbit touch camera with a short follow delay, ground/wall occlusion handling, and adjustable zoom and sensitivity. Cannon aiming follows the camera.
-- **Touch HUD** — fixed analog stick, A/B/Z action buttons, and chat-log, settings, and pause buttons that only appear in the states where they belong.
+- **Touch HUD** — analog stick with Auto Center toggle (floating auto-hide on the left side, or fixed at the layout-editor position with an analog-only hitbox), Invert X/Y camera options, A/B/Z action buttons, and chat-log, settings, and pause buttons that only appear in the states where they belong.
 - **Fully touchable menus** — title screen, file select, act select, pause menu (page scrolling with sound feedback), and the save menu all work by tap and drag.
 - **Dialog by tap** — tap to advance dialog anywhere on screen, in every map.
 - **Dialog log** — every dialog page is saved in order and shown chat-style with speaker names, profile icons, and highlighted input prompts. Unidentified speakers show as `???`.

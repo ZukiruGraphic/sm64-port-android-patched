@@ -67,6 +67,8 @@ extern float configLayoutY[4];
 extern float configLayoutScale[3];
 extern float configLayoutOpacity[3];
 extern int          configInvertY;
+extern int          configInvertX;
+extern int          configAnalogAutoCenter;
 extern float        configSensV;
 extern float        configZoom;
 extern bool         configSkipIntro;

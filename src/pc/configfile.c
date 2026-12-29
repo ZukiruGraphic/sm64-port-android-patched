@@ -107,6 +107,8 @@ float        configAnalogSens    = 1.0f;
 float        configJoySize       = 1.0f;  // ukuran tampilan joystick
 float        configJoyOpacity    = 0.85f; // opasitas joystick
 int          configInvertY       = 0;
+int          configInvertX       = 0;
+int          configAnalogAutoCenter = 1; // 1=floating auto-hide, 0=fixed layout
 float        configZoom          = 800.0f; // Zoom Lakitu, default 800 // Horizontal Sensitivity, default 1.0 = 18000
 float        configSensV         = 1.0f; // Vertical Sensitivity, default 1.0 = 9000
 #ifdef DISCORDRPC
@@ -137,6 +139,8 @@ static const struct ConfigOption options[] = {
     {.name = "joy_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoySize},
     {.name = "joy_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOpacity},
     {.name = "invert_y", .type = CONFIG_TYPE_BOOL, .boolValue = &configInvertY},
+    {.name = "invert_x", .type = CONFIG_TYPE_BOOL, .boolValue = &configInvertX},
+    {.name = "analog_auto_center", .type = CONFIG_TYPE_BOOL, .boolValue = &configAnalogAutoCenter},
     {.name = "sens_h",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensH},
     {.name = "sens_v",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensV},
     {.name = "snap_grid", .type = CONFIG_TYPE_BOOL, .boolValue = &g_snapGrid},

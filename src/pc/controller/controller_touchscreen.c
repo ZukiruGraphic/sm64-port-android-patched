@@ -20,6 +20,9 @@
 #include "game/game_init.h"
 extern float configAnalogSens;
 extern float configLayoutX[4], configLayoutY[4];
+extern float configJoySize;
+extern int configAnalogAutoCenter;
+extern int g_sdlWinW, g_sdlWinH;
 
 #define SCREEN_WIDTH_API 1280
 #define SCREEN_HEIGHT_API 960
@@ -226,10 +229,17 @@ void touch_down(struct TouchEvent* event) {
           s_tapStartX = event->x;
           s_tapStartY = event->y;
           s_tapStartFrame = gGlobalTimer;
-          if (event->x < 0.4f && s_moveFinger == 0 && gameplay_active()) {
+          float joyCx = (configLayoutX[3] >= 0 && configLayoutY[3] >= 0) ? configLayoutX[3] : 0.18f;
+          float joyCy = (configLayoutX[3] >= 0 && configLayoutY[3] >= 0) ? configLayoutY[3] : 0.75f;
+          float joyDx = (event->x - joyCx) * (float)(g_sdlWinW > 0 ? g_sdlWinW : 1280);
+          float joyDy = (event->y - joyCy) * (float)(g_sdlWinH > 0 ? g_sdlWinH : 720);
+          float joyR = 120.0f * configJoySize;
+          int joyHit = configAnalogAutoCenter ? (event->x < 0.4f)
+                                              : (joyDx * joyDx + joyDy * joyDy <= joyR * joyR);
+          if (joyHit && s_moveFinger == 0 && gameplay_active()) {
               s_moveFinger = event->touchID;
-              float ox = configLayoutX[3] >= 0 ? configLayoutX[3] : event->x;
-              float oy = configLayoutY[3] >= 0 ? configLayoutY[3] : event->y;
+              float ox = configAnalogAutoCenter ? event->x : joyCx;
+              float oy = configAnalogAutoCenter ? event->y : joyCy;
               s_moveOriginX = CORRECT_TOUCH_X(ox);
               s_moveOriginY = CORRECT_TOUCH_Y(oy);
               s_moveCurX = CORRECT_TOUCH_X(event->x);
