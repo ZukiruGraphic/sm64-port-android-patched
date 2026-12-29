@@ -1436,7 +1436,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         float avatarR = ImGui::GetTextLineHeight() * 1.1f;
         for (int i = 0; i < gDialogLogCount; i++) {
             int ic = gDialogLogIcon[i];
-            if (ic < 0 || ic > 16) ic = 0;
+            if (ic < 0 || ic > 18) ic = 0;
             ImVec2 pos = ImGui::GetCursorScreenPos();
             ImDrawList *dl = ImGui::GetWindowDrawList();
             ImVec2 av(pos.x + avatarR, pos.y + avatarR);
@@ -1445,8 +1445,8 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 // Profil NPC dari artwork yang dibundel di APK
                 // (npc_icons.h), texture dibuat sekali per icon.
                 // Tanpa asset (icon 0): glyph font.
-                static unsigned int s_npcTex[17] = {0};
-                const unsigned char *img = (ic >= 0 && ic < 17)
+                static unsigned int s_npcTex[19] = {0};
+                const unsigned char *img = (ic >= 0 && ic < 19)
                                                ? kNpcIcons[ic] : nullptr;
                 if (img != nullptr) {
                     if (s_npcTex[ic] == 0) {

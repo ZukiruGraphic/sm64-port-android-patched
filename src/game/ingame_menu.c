@@ -130,6 +130,7 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
     // Index icon profil: 1 Lakitu 2 Peach 3 Papan 4 Bowser 5 Toad
     // 6 Bob-omb Buddy 7 King Bob-omb 8 Koopa 9 Penguin 10 Hoot
     // 11 Boo 12 Wiggler 13 Snowman 14 MIPS 15 Ukiki 16 Yoshi
+    // 17 Whomp King 18 Eyerock
     switch (gDialogID) {
         case 34: name = "Lakitu Bros."; icon = 1; break;
         case 20: case 21: case 22: name = "Peach"; icon = 2; break;
@@ -140,9 +141,9 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
         case 17: case 116: case 128:
             name = "King Bob-omb"; icon = 7; break;
         case 114: case 115:
-            name = "Whomp King"; icon = 0; break;
+            name = "Whomp King"; icon = 17; break;
         case 117: case 118:
-            name = "Eyerock"; icon = 0; break;
+            name = "Eyerock"; icon = 18; break;
         case 5: case 6: case 7: case 9: case 31: case 41:
             name = "Koopa the Quick"; icon = 8; break;
         case 37: case 55: case 56: case 132: case 164:
@@ -184,9 +185,9 @@ static void dialog_log_capture(struct DialogEntry *dialog) {
             || gCutsceneFocus->behavior == bhvBobombBuddyOpensCannon) {
             name = "Bob-omb Buddy"; icon = 6;
         } else if (gCutsceneFocus->behavior == bhvWhompKingBoss) {
-            name = "Whomp King"; icon = 0;
+            name = "Whomp King"; icon = 17;
         } else if (gCutsceneFocus->behavior == bhvEyerokBoss) {
-            name = "Eyerock"; icon = 0;
+            name = "Eyerock"; icon = 18;
         }
     }
     snprintf(gDialogLogName[gDialogLogCount], 32, "%s", name);

@@ -8,7 +8,7 @@ An Android port of Super Mario 64 based on the sm64ex decompilation, with 60 FPS
 
 Get the latest APK from the [Releases](https://github.com/ZukiruGraphic/sm64-port-android-patched/releases) page.
 
-- Current version: **4.3.1**
+- Current version: **4.3.2**
 - Package: `com.zukiru.sm64port`
 - Architecture: arm64-v8a
 - Requirement: Android device plus your own US Super Mario 64 ROM (`.z64`, or a `.zip` containing a `.z64`). EU and JP ROMs are rejected.
@@ -42,7 +42,7 @@ Save data, configuration, and shaders live in `/storage/emulated/0/SuperMario64/
 - **Touch layout editor** — move, resize, and set the opacity of the A/B/Z buttons, analog stick (when Auto Center is off), and the chat-log, settings, and pause icons, with PPSSPP-style snap-to-grid anchored at the screen center (16 dp grid by default; the snap toggle and grid size persist in the config, and Reset Layout leaves them untouched). The minimap is shown in the editor locked and darkened for now. Per-element opacity defaults are 0.60 for A/B/Z, 0.85 for the analog stick, and 0.84 for the icons, and every element keeps its own saved value.
 - **Fully touchable menus** — title screen, file select, act select, pause menu (page scrolling with sound feedback), and the save menu all work by tap and drag.
 - **Dialog by tap** — tap to advance dialog anywhere on screen, in every map.
-- **Dialog log** — every dialog page is saved in order and shown chat-style with speaker names, profile icons, and highlighted input prompts. Unidentified speakers show as `???`.
+- **Dialog log** — every dialog page is saved in order and shown chat-style with speaker names, profile icons (including Whomp King and Eyerock), and highlighted input prompts. Unidentified speakers show as `???`.
 - **Minimap** — circular, auto-rotating, real-time top-down render of the level collision, colored to match each level's textures, with markers and the star counter beside it. Visible during gameplay and dialog.
 - **Cutscene skip** — double-tap to skip, restricted to real cutscenes (intro, ending, credits, jumbo star) so gameplay animations are never interrupted.
 - **Hacks** — NoClip (pass through walls, objects, and water; A to rise, B to descend), Fly, Super Speed, God Mode, Infinite Lives, and more. Every hack works independently and is saved to the config.
@@ -67,5 +67,6 @@ make -j4 ARCH_APK=arm64-v8a
 - Based on the Super Mario 64 decompilation and the sm64ex / sm64-port-android lineage.
 - This fork adds the 60 FPS interpolation fix, custom camera, touch HUD, dialog log, minimap, hacks, shader system, and the legal baserom runtime described above.
 - App icon artwork by **InkBlockArt** (@InkBlockArt), as signed in the original artwork. The icon is a center square crop of that artwork, packaged as an Android adaptive icon.
+- Dialog-log NPC profile artwork (including Whomp King and Eyerock): Nintendo artwork/model imagery sourced via Mario fandom/wiki (Super Mario Wiki/Fandom), supplied by Shizeu; Eyerock is cropped to one hand/eye for the 64x64 icon.
 
 Super Mario 64 is a trademark of Nintendo. This is an unofficial fan project and is not affiliated with or endorsed by Nintendo.
