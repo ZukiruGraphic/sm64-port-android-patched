@@ -8,7 +8,7 @@ An Android port of Super Mario 64 based on the sm64ex decompilation, with 60 FPS
 
 Get the latest APK from the [Releases](https://github.com/ZukiruGraphic/sm64-port-android-patched/releases) page.
 
-- Current version: **4.3.0**
+- Current version: **4.3.1**
 - Package: `com.zukiru.sm64port`
 - Architecture: arm64-v8a
 - Requirement: Android device plus your own US Super Mario 64 ROM (`.z64`, or a `.zip` containing a `.z64`). EU and JP ROMs are rejected.
@@ -36,9 +36,10 @@ Save data, configuration, and shaders live in `/storage/emulated/0/SuperMario64/
 
 ## Features
 
-- **60 FPS interpolation** — game logic and audio stay at 30 Hz; only rendering is interpolated to 60 FPS, so gameplay speed and sound stay correct.
+- **60 FPS interpolation** — game logic stays at 30 Hz and rendering is interpolated to 60 FPS, so gameplay speed stays correct. With 60 FPS on, audio also updates at 60 Hz for smoother sound, with tempo and pitch unchanged; with it off, audio uses the original 30 Hz path.
 - **Custom camera** — free-orbit touch camera with a short follow delay, ground/wall occlusion handling, and adjustable zoom and sensitivity. Cannon aiming follows the camera.
-- **Touch HUD** — analog stick with Auto Center toggle (floating auto-hide on the left side, or fixed at the layout-editor position with an analog-only hitbox), Invert X/Y camera options, A/B/Z action buttons, and chat-log, settings, and pause buttons that only appear in the states where they belong.
+- **Touch HUD** — analog stick with Auto Center toggle (floating auto-hide on the left side, or fixed at the layout-editor position with an analog-only hitbox), Invert X/Y camera options, A/B/Z action buttons, and chat-log, settings, and pause buttons that only appear in the states where they belong. Each finger owns exactly one control, so 3–4 finger play (analog + camera drag + buttons + HUD icons) does not collide.
+- **Touch layout editor** — move, resize, and set the opacity of the A/B/Z buttons, analog stick (when Auto Center is off), and the chat-log, settings, and pause icons, with PPSSPP-style snap-to-grid anchored at the screen center (16 dp grid by default; the snap toggle and grid size persist in the config, and Reset Layout leaves them untouched). The minimap is shown in the editor locked and darkened for now. Per-element opacity defaults are 0.60 for A/B/Z, 0.85 for the analog stick, and 0.84 for the icons, and every element keeps its own saved value.
 - **Fully touchable menus** — title screen, file select, act select, pause menu (page scrolling with sound feedback), and the save menu all work by tap and drag.
 - **Dialog by tap** — tap to advance dialog anywhere on screen, in every map.
 - **Dialog log** — every dialog page is saved in order and shown chat-style with speaker names, profile icons, and highlighted input prompts. Unidentified speakers show as `???`.
@@ -46,7 +47,7 @@ Save data, configuration, and shaders live in `/storage/emulated/0/SuperMario64/
 - **Cutscene skip** — double-tap to skip, restricted to real cutscenes (intro, ending, credits, jumbo star) so gameplay animations are never interrupted.
 - **Hacks** — NoClip (pass through walls, objects, and water; A to rise, B to descend), Fly, Super Speed, God Mode, Infinite Lives, and more. Every hack works independently and is saved to the config.
 - **Post shaders** — fused shader stacks, dual-Kawase blur, anti-color-burn bloom, adaptive CAS, HDR, vignette, FXAA, and CRT, with a built-in Shader Manager. Tap **Add Main Shaders** there to install or refresh the bundled shader templates.
-- **ImGui settings** — Graphic, Audio, Control, Hacks, System, and Debug tabs with drag-scroll, resolution scaling, joystick size/opacity/offset customization, and modal window layering so the front window blocks input to the one behind it.
+- **ImGui settings** — Graphic, Audio, Control, Hacks, System, and Debug tabs with drag-scroll, resolution scaling, the touch layout editor, and modal window layering so the front window blocks input to the one behind it.
 - Settings auto-save to `sm64config.txt` and load on the next launch — no Apply button needed.
 
 ## Building from source
@@ -65,9 +66,6 @@ make -j4 ARCH_APK=arm64-v8a
 
 - Based on the Super Mario 64 decompilation and the sm64ex / sm64-port-android lineage.
 - This fork adds the 60 FPS interpolation fix, custom camera, touch HUD, dialog log, minimap, hacks, shader system, and the legal baserom runtime described above.
+- App icon artwork by **InkBlockArt** (@InkBlockArt), as signed in the original artwork. The icon is a center square crop of that artwork, packaged as an Android adaptive icon.
 
 Super Mario 64 is a trademark of Nintendo. This is an unofficial fan project and is not affiliated with or endorsed by Nintendo.
-
-## Credits
-
-- App icon artwork by **InkBlockArt** (@InkBlockArt), as signed in the original artwork. The icon is a center square crop of that artwork, packaged as an Android adaptive icon.
