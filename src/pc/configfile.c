@@ -99,10 +99,10 @@ bool         configShowFps       = false; // FPS counter, default OFF, toggle di
 float        configSensH         = 1.0f;
 extern int g_snapGrid;
 extern float g_gridSize;
-float configLayoutX[4] = {-1,-1,-1,-1};
-float configLayoutY[4] = {-1,-1,-1,-1};
-float configLayoutScale[3] = {1,1,1};
-float configLayoutOpacity[3] = {0.59f,0.59f,0.59f};
+float configLayoutX[7] = {-1,-1,-1,-1,-1,-1,-1};
+float configLayoutY[7] = {-1,-1,-1,-1,-1,-1,-1};
+float configLayoutScale[7] = {1,1,1,1,1,1,1};
+float configLayoutOpacity[7] = {0.59f,0.59f,0.59f,0.85f,0.84f,0.84f,0.84f};
 float        configAnalogSens    = 1.0f;
 float        configJoySize       = 1.0f;  // ukuran tampilan joystick
 float        configJoyOpacity    = 0.85f; // opasitas joystick
@@ -159,6 +159,18 @@ static const struct ConfigOption options[] = {
     {.name = "layout_a_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[0]},
     {.name = "layout_b_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[1]},
     {.name = "layout_z_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[2]},
+    {.name = "layout_log_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[4]},
+    {.name = "layout_log_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[4]},
+    {.name = "layout_settings_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[5]},
+    {.name = "layout_settings_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[5]},
+    {.name = "layout_pause_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[6]},
+    {.name = "layout_pause_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[6]},
+    {.name = "layout_log_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[4]},
+    {.name = "layout_settings_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[5]},
+    {.name = "layout_pause_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[6]},
+    {.name = "layout_log_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[4]},
+    {.name = "layout_settings_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[5]},
+    {.name = "layout_pause_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[6]},
     {.name = "zoom",                 .type = CONFIG_TYPE_FLOAT, .floatValue = &configZoom},
     {.name = "master_volume",        .type = CONFIG_TYPE_UINT, .uintValue = &configMasterVolume},
     {.name = "music_volume",         .type = CONFIG_TYPE_UINT, .uintValue = &configMusicVolume},

@@ -78,9 +78,9 @@ static ImVec2 gear_center(ImVec2 disp);
 static float gear_radius(ImVec2 disp); extern "C" int g_editButtonMode;
 extern "C" int g_snapGrid;
 extern "C" float g_gridSize;
-extern float configLayoutX[4], configLayoutY[4], configLayoutScale[3], configLayoutOpacity[3];
+extern float configLayoutX[7], configLayoutY[7], configLayoutScale[7], configLayoutOpacity[7];
 extern float configJoySize, configJoyOpacity;
-static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog
+static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog 4=Log 5=Settings 6=Pause
 static bool s_toolsMinimized = false;
 static ImVec2 s_toolsPos(24, 24), s_toolsSize(360, 420);
 static SDL_FingerID s_layoutFinger = (SDL_FingerID)-1;
@@ -98,8 +98,20 @@ static ImVec2 layout_snap(ImVec2 pos, ImVec2 disp){
 }
 static void layout_element_pos(ImVec2 disp,int i,ImVec2*c,float*r){
     if(i<3){ action_button_pos(disp,i,c,r); return; }
-    *r=120.0f*configJoySize;
-    *c=(configLayoutX[3]>=0&&configLayoutY[3]>=0)?ImVec2(configLayoutX[3]*disp.x,configLayoutY[3]*disp.y):ImVec2(disp.x*0.18f,disp.y*0.75f);
+    if(i==3){
+        *r=120.0f*configJoySize;
+        *c=(configLayoutX[3]>=0&&configLayoutY[3]>=0)?ImVec2(configLayoutX[3]*disp.x,configLayoutY[3]*disp.y):ImVec2(disp.x*0.18f,disp.y*0.75f);
+        return;
+    }
+    // 4=chat log, 5=settings gear, 6=pause. Default: log, settings,
+    // pause left-to-right below minimap (posisi lama persis).
+    ImVec2 center=gear_center(disp); float R=gear_radius(disp);
+    if(i==4) *c=ImVec2(center.x-R*4.0f-28.0f,center.y);
+    else if(i==5) *c=ImVec2(center.x-R*2.0f-14.0f,center.y);
+    else *c=center;
+    if(configLayoutX[i]>=0&&configLayoutY[i]>=0)
+        *c=ImVec2(configLayoutX[i]*disp.x,configLayoutY[i]*disp.y);
+    *r=R*configLayoutScale[i];
 }
 static void layout_save(void){ configfile_save(configfile_name()); }
 
@@ -407,7 +419,7 @@ void imgui_menu_process_event(void *ev) {
                   ImGui_ImplSDL2_ProcessEvent(event); return;
               }
               if(event->type==SDL_FINGERDOWN){
-                  for(int i=(configAnalogAutoCenter?2:3);i>=0;i--){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+                  for(int i=6;i>=0;i--){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
                       if(dx*dx+dy*dy<=r*r*1.44f){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
@@ -511,13 +523,9 @@ void imgui_menu_process_event(void *ev) {
               if (gpAktif && event->type == SDL_FINGERDOWN
                   && s_hudFingerId == (SDL_FingerID)-1
                   && touchscreen_owner_of(finger_touch_id(event->tfinger.fingerId)) == 0) {
-                  ImVec2 center = gear_center(disp);
-                  float R = gear_radius(disp);
-                  ImVec2 icons[3] = { ImVec2(center.x - R * 4.0f - 28.0f, center.y),
-                                      ImVec2(center.x - R * 2.0f - 14.0f, center.y),
-                                      center };
-                  for (int i = 0; i < 3; i++) {
-                      float ddx = px - icons[i].x, ddy = py - icons[i].y;
+                  for (int i = 4; i < 7; i++) {
+                      ImVec2 c; float R; layout_element_pos(disp, i, &c, &R);
+                      float ddx = px - c.x, ddy = py - c.y;
                       if (ddx * ddx + ddy * ddy <= (R + 8) * (R + 8)) {
                           touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 4);
                           s_hudFingerId = event->tfinger.fingerId;
@@ -631,19 +639,14 @@ static ImVec2 gear_center(ImVec2 disp) {
 bool imgui_wants_capture() {
     ImGuiIO &io = ImGui::GetIO();
     if (!g_imgui_visible) {
-        ImVec2 c = gear_center(io.DisplaySize);
-        float R = gear_radius(io.DisplaySize);
         ImVec2 p = io.MousePos;
-        float dx = p.x - (c.x - R * 2.0f - 14.0f), dy = p.y - c.y;
-        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true; // icon gear
         { extern int gameplay_active(void);
           if (!gameplay_active()) return false; }
-        ImVec2 pc(c.x, c.y); // tombol pause paling kanan
-        dx = p.x - pc.x; dy = p.y - pc.y;
-        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
-        ImVec2 lc(c.x - R * 4.0f - 28.0f, c.y); // tombol log dialog
-        dx = p.x - lc.x; dy = p.y - lc.y;
-        if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
+        for (int i = 4; i < 7; i++) {
+            ImVec2 c; float R; layout_element_pos(io.DisplaySize, i, &c, &R);
+            float dx = p.x - c.x, dy = p.y - c.y;
+            if (dx * dx + dy * dy <= (R + 8) * (R + 8)) return true;
+        }
         return false;
     }
     // Menu kebuka: semua input punya menu, di mana pun jarinya.
@@ -1491,44 +1494,45 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         // di sebelahnya, di bawah minimap.
         ImDrawList *dl = ImGui::GetForegroundDrawList();
         ImGuiIO &io = ImGui::GetIO();
-        ImVec2 center = gear_center(io.DisplaySize);
-        float R = gear_radius(io.DisplaySize);
         ImVec2 mp = io.MousePos;
-        ImVec2 gearC(center.x - R * 2.0f - 14.0f, center.y);
+        ImVec2 gearC; float R; layout_element_pos(io.DisplaySize, 5, &gearC, &R);
         float dx = mp.x - gearC.x, dy = mp.y - gearC.y;
         bool hover = (dx * dx + dy * dy <= (R + 8) * (R + 8));
+        int gearA=(int)(configLayoutOpacity[5]*255.0f); if(gearA<0)gearA=0; if(gearA>255)gearA=255;
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
-        dl->AddCircleFilled(gearC, R, hover ? IM_COL32(40, 90, 160, 235)
-                                              : IM_COL32(18, 28, 44, 215), 48);
-        dl->AddCircle(gearC, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
+        dl->AddCircleFilled(gearC, R, hover ? IM_COL32(40, 90, 160, gearA)
+                                              : IM_COL32(18, 28, 44, gearA), 48);
+        dl->AddCircle(gearC, R, IM_COL32(140, 190, 240, gearA), 48, 3.0f);
         ImGuiExt::DrawIconCentered(dl, gearC, R * 1.05f, "\xEF\x80\x93",
-                                   IM_COL32(255, 255, 255, 255)); // nf-fa-gear
+                                   IM_COL32(255, 255, 255, gearA)); // nf-fa-gear
         { extern int gameplay_active(void);
           if (!gameplay_active()) goto skip_log_button; }
         if (hover && ImGui::IsMouseClicked(0)) g_imgui_visible = true;
         {
         // Urutan kiri->kanan: chat log, settings (gear), pause.
-        ImVec2 pc(center.x, center.y);
+        ImVec2 pc; float pR; layout_element_pos(io.DisplaySize, 6, &pc, &pR);
         dx = mp.x - pc.x; dy = mp.y - pc.y;
-        bool hoverPause = (dx * dx + dy * dy <= (R + 8) * (R + 8));
-        dl->AddCircleFilled(pc, R, hoverPause ? IM_COL32(40, 90, 160, 235)
-                                              : IM_COL32(18, 28, 44, 215), 48);
-        dl->AddCircle(pc, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
-        ImGuiExt::DrawIconCentered(dl, pc, R * 1.05f, "\xEF\x81\x8C",
-                                   IM_COL32(255, 255, 255, 255)); // nf-fa-pause
+        bool hoverPause = (dx * dx + dy * dy <= (pR + 8) * (pR + 8));
+        int pauseA=(int)(configLayoutOpacity[6]*255.0f); if(pauseA<0)pauseA=0; if(pauseA>255)pauseA=255;
+        dl->AddCircleFilled(pc, pR, hoverPause ? IM_COL32(40, 90, 160, pauseA)
+                                              : IM_COL32(18, 28, 44, pauseA), 48);
+        dl->AddCircle(pc, pR, IM_COL32(140, 190, 240, pauseA), 48, 3.0f);
+        ImGuiExt::DrawIconCentered(dl, pc, pR * 1.05f, "\xEF\x81\x8C",
+                                   IM_COL32(255, 255, 255, pauseA)); // nf-fa-pause
         if (hoverPause && ImGui::IsMouseClicked(0)) {
             extern void touchscreen_pulse_button(int);
             touchscreen_pulse_button(0x1000); // START: pause native
         }
-        ImVec2 lc(center.x - R * 4.0f - 28.0f, center.y);
+        ImVec2 lc; float lR; layout_element_pos(io.DisplaySize, 4, &lc, &lR);
         dx = mp.x - lc.x; dy = mp.y - lc.y;
-        bool hoverLog = (dx * dx + dy * dy <= (R + 8) * (R + 8));
-        dl->AddCircleFilled(lc, R, hoverLog ? IM_COL32(40, 90, 160, 235)
-                                            : IM_COL32(18, 28, 44, 215), 48);
-        dl->AddCircle(lc, R, IM_COL32(140, 190, 240, 255), 48, 3.0f);
-        ImGuiExt::DrawIconCentered(dl, lc, R * 1.05f, "\xEF\x85\x9C",
-                                   IM_COL32(255, 255, 255, 255)); // nf-fa-file_text
+        bool hoverLog = (dx * dx + dy * dy <= (lR + 8) * (lR + 8));
+        int logA=(int)(configLayoutOpacity[4]*255.0f); if(logA<0)logA=0; if(logA>255)logA=255;
+        dl->AddCircleFilled(lc, lR, hoverLog ? IM_COL32(40, 90, 160, logA)
+                                            : IM_COL32(18, 28, 44, logA), 48);
+        dl->AddCircle(lc, lR, IM_COL32(140, 190, 240, logA), 48, 3.0f);
+        ImGuiExt::DrawIconCentered(dl, lc, lR * 1.05f, "\xEF\x85\x9C",
+                                   IM_COL32(255, 255, 255, logA)); // nf-fa-file_text
         if (hoverLog && ImGui::IsMouseClicked(0)) g_showDialogLog = true;
         }
             // Tombol aksi A/B/Z.
@@ -1550,9 +1554,9 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
     {
       if (g_editButtonMode) {
         ImVec2 disp=ImGui::GetIO().DisplaySize; ImDrawList* dl=ImGui::GetForegroundDrawList();
-        const char* labels[4]={"A","B","Z","Analog"};
-        for(int i=0;i<(configAnalogAutoCenter?3:4);i++){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
-            float op=i<3?configLayoutOpacity[i]:configJoyOpacity; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
+        const char* labels[7]={"A","B","Z","Analog","Log","Settings","Pause"};
+        for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+            float op=i==3?configJoyOpacity:configLayoutOpacity[i]; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
             int a=(int)(op*255.0f);
             dl->AddCircleFilled(c,r,IM_COL32(20,30,50,a),48);
             dl->AddCircle(c,r,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?5.0f:3.0f);
@@ -1560,16 +1564,19 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             dl->AddCircleFilled(c,4.0f,IM_COL32(255,255,255,255),16);
         }
         ImGui::SetNextWindowPos(s_toolsPos,ImGuiCond_FirstUseEver);
-        if(!s_toolsMinimized) ImGui::SetNextWindowSize(ImVec2(380,0),ImGuiCond_FirstUseEver);
-        if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings)){
+        // Size dikunci (NoResize + AlwaysAutoResize): cuma bisa dipindah
+        // (drag title) dan minimize, yang beneran menyusut ke title+Expand.
+        if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_AlwaysAutoResize)){
+            ImGui::Dummy(ImVec2(360.0f,0.0f)); // lebar tetap, tinggi ikut isi
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
             if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize")) s_toolsMinimized=!s_toolsMinimized;
             if(!s_toolsMinimized){
                 ImGui::Text("Move: drag tombol di layar");
-                for(int i=0;i<(configAnalogAutoCenter?3:4);i++){ if(i)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
+                for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; if(i&&i!=4)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
                 ImGui::Text("Selected: %s",labels[s_layoutSel]);
-                float* scalePtr=s_layoutSel<3?&configLayoutScale[s_layoutSel]:&configJoySize;
-                float* opPtr=s_layoutSel<3?&configLayoutOpacity[s_layoutSel]:&configJoyOpacity;
+                if(s_layoutSel==3&&configAnalogAutoCenter) s_layoutSel=0;
+                float* scalePtr=s_layoutSel==3?&configJoySize:&configLayoutScale[s_layoutSel];
+                float* opPtr=s_layoutSel==3?&configJoyOpacity:&configLayoutOpacity[s_layoutSel];
                 ImGui::Text("Resize"); ImGui::SetNextItemWidth(-1);
                 if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")) layout_save();
                 ImGui::Text("Opacity"); ImGui::SetNextItemWidth(-1);
@@ -1578,7 +1585,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
                 ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
                 if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
-                if(ImGui::Button("Reset Layout")){ for(int i=0;i<4;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;} for(int i=0;i<3;i++){configLayoutScale[i]=1;configLayoutOpacity[i]=0.59f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
+                if(ImGui::Button("Reset Layout")){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=i<3?0.59f:0.84f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
                 ImGui::SameLine();
                 if(ImGui::Button("Done")){ g_editButtonMode=0; layout_save(); }
             }

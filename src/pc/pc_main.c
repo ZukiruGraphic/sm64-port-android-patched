@@ -75,7 +75,7 @@ void sm64_breadcrumb_set(const char *stage) {
     sm64_breadcrumb[i] = 0;
     char line[320];
     int n = 0;
-    const char *p = "breadcrumb version=4.2.3 ";
+    const char *p = "breadcrumb version=4.2.4 ";
     while (p[n]) { line[n] = p[n]; n++; }
     for (size_t k = 0; sm64_breadcrumb[k] && n < (int)sizeof(line) - 2; k++) line[n++] = sm64_breadcrumb[k];
     line[n++] = '\n'; line[n] = 0;
@@ -94,7 +94,7 @@ static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
     if (!addr) hex[hi++] = '0';
     while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
     while (hi > 0) buf[n++] = hex[--hi];
-    const char *post = " version=4.2.3 ";
+    const char *post = " version=4.2.4 ";
     for (int i = 0; post[i]; i++) buf[n++] = post[i];
     for (int i = 0; sm64_breadcrumb[i] && n < (int)sizeof(buf) - 6; i++) buf[n++] = sm64_breadcrumb[i];
     const char *tail = " ===\n";
@@ -181,7 +181,7 @@ static void fd_log_tick(double tick_ms) {
         char state[160]; fd_state(state, sizeof(state));
         char line[384];
         snprintf(line, sizeof(line),
-                 "breadcrumb version=4.2.3 t=%lld frames=%d worst=%.1fms %s parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
+                 "breadcrumb version=4.2.4 t=%lld frames=%d worst=%.1fms %s parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
                  (long long)time(NULL), frames, worst_ms, state,
                  fd_worst_parts[0], fd_worst_parts[1], fd_worst_parts[2],
                  fd_worst_parts[3], fd_worst_parts[4], fd_worst_parts[5],
@@ -200,7 +200,7 @@ static void fd_log_tick(double tick_ms) {
         FILE *f = fopen(path, "a");
         if (f) {
             if (!header_done) {
-                fprintf(f, "=== framedrop session version=4.2.3 (tick=logic+render(s), budget 33.3ms) ===\n");
+                fprintf(f, "=== framedrop session version=4.2.4 (tick=logic+render(s), budget 33.3ms) ===\n");
                 header_done = 1;
             }
             char shaders[256] = ""; int nsh = 0;
