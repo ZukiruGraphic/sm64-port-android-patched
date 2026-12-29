@@ -19,6 +19,7 @@
 #include <math.h>
 #include "game/game_init.h"
 extern float configAnalogSens;
+extern float configLayoutX[4], configLayoutY[4];
 
 #define SCREEN_WIDTH_API 1280
 #define SCREEN_HEIGHT_API 960
@@ -59,11 +60,7 @@ struct ControlElement {
 static struct ControlElement *ControlElements = ControlElementsDefault;
 int g_editButtonMode = 0;
 int g_snapGrid = 1;
-float g_gridSize = 50.0f;
-int g_showCenter = 1;
-struct Position customPos[32];
-int hasCustom[32] = {0};
-static int snap_to_grid(int pos, int center, int grid) { if (!g_snapGrid || grid < 10) return pos; int off = pos - center; int snapped = center + (int)((off + grid/2) / grid) * grid; if (off < 0) snapped = center + (int)((off - grid/2) / grid) * grid; if (abs(pos - center) < grid/2) snapped = center; return snapped; }
+float g_gridSize = 64.0f; // PPSSPP iTouchSnapGridSize default 64dp, range 2..256
 static int ControlElementsLength = sizeof(ControlElementsDefault)/sizeof(struct ControlElement);
 
 // UI CLICKABLE MENU: tap layar di title/file-select = klik item di titik itu.
@@ -165,7 +162,6 @@ static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
         if (*y < -90.0f) *y = -90.0f;
     }
 }
-struct Position Touchscreen_GetPos(int i) { if (i < 0 || i >= ControlElementsLength) { struct Position z = {0, 0}; return z; } if (hasCustom[i]) return customPos[i]; return ControlElements[i].GetPos(); }
 
 #define TRIGGER_DETECT(size) (((pos.x + size / 2 > CORRECT_TOUCH_X(event->x)) && (pos.x - size / 2 < CORRECT_TOUCH_X(event->x))) &&\
                               ((pos.y + size / 2 > CORRECT_TOUCH_Y(event->y)) && (pos.y - size / 2 < CORRECT_TOUCH_Y(event->y))))
@@ -232,12 +228,14 @@ void touch_down(struct TouchEvent* event) {
           s_tapStartFrame = gGlobalTimer;
           if (event->x < 0.4f && s_moveFinger == 0 && gameplay_active()) {
               s_moveFinger = event->touchID;
-              s_moveOriginX = CORRECT_TOUCH_X(event->x);
-              s_moveOriginY = CORRECT_TOUCH_Y(event->y);
-              s_moveCurX = s_moveOriginX;
-              s_moveCurY = s_moveOriginY;
+              float ox = configLayoutX[3] >= 0 ? configLayoutX[3] : event->x;
+              float oy = configLayoutY[3] >= 0 ? configLayoutY[3] : event->y;
+              s_moveOriginX = CORRECT_TOUCH_X(ox);
+              s_moveOriginY = CORRECT_TOUCH_Y(oy);
+              s_moveCurX = CORRECT_TOUCH_X(event->x);
+              s_moveCurY = CORRECT_TOUCH_Y(event->y);
               g_joyActive = 1;
-              g_joyOriginNX = event->x; g_joyOriginNY = event->y;
+              g_joyOriginNX = ox; g_joyOriginNY = oy;
               g_joyCurNX = event->x; g_joyCurNY = event->y;
           }
       } }
@@ -441,7 +439,6 @@ void render_touch_controls(void) {
 }
 
 static void touchscreen_init(void) {
-    { char btnpath[1024]; const char *up = getenv("SM64_USERPATH"); snprintf(btnpath, sizeof(btnpath), "%s/btn_pos.txt", up && up[0] ? up : "/sdcard/Android/data/com.zukiru.sm64port/files/user"); FILE *bf = fopen(btnpath, "r"); if (bf) { char line[128]; while (fgets(line, sizeof(line), bf)) { int idx, x, y; if (sscanf(line, "btn_pos_%d %d %d", &idx, &x, &y) == 3 && idx >= 0 && idx < 32) { customPos[idx].x = x; customPos[idx].y = y; hasCustom[idx] = 1; } } fclose(bf); } }
 }
 
 static void touchscreen_read(OSContPad *pad) {

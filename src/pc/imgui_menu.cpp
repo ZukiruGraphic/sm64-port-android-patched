@@ -3,7 +3,6 @@
 #include <stdlib.h>
 #include <utility>
 #include <math.h>
-#include <signal.h>
 #include "ic_delete_rgba.h"
 #include "kFontInter.h"
 #include "kFontJetBrainsNerdIcons.h"
@@ -48,7 +47,34 @@ extern "C" void touchscreen_set_held(int button, int down);
 extern "C" int gameplay_active(void);
 static SDL_FingerID s_actFinger[3] = {(SDL_FingerID)-1, (SDL_FingerID)-1, (SDL_FingerID)-1}; // ID jari pertama bisa 0!
 static const int kActMask[3] = {0x8000, 0x4000, 0x2000};
-static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r);
+static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r); extern "C" int g_editButtonMode;
+extern "C" int g_snapGrid;
+extern "C" float g_gridSize;
+extern float configLayoutX[4], configLayoutY[4], configLayoutScale[3], configLayoutOpacity[3];
+extern float configJoySize, configJoyOpacity;
+static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog
+static bool s_toolsMinimized = false;
+static ImVec2 s_toolsPos(24, 24), s_toolsSize(360, 420);
+static SDL_FingerID s_layoutFinger = (SDL_FingerID)-1;
+static ImVec2 s_layoutStartCenter, s_layoutStartFinger;
+static float layout_dp_scale(void){ float sc=ImGui::GetIO().FontGlobalScale; return sc>0?sc:1.0f; }
+// PPSSPP TouchControlLayoutScreen: grid origin = screen center, anchor =
+// control center, snap = center + trunc((pos-center)/grid)*grid (fmod
+// toward center, bukan round/floor). Grid dalam dp, default 64, 2..256.
+static ImVec2 layout_snap(ImVec2 pos, ImVec2 disp){
+    if(!g_snapGrid) return pos;
+    float sc=layout_dp_scale(); float g=g_gridSize; if(g<2)g=2; if(g>256)g=256;
+    ImVec2 c(disp.x*0.5f/sc, disp.y*0.5f/sc); ImVec2 q(pos.x/sc,pos.y/sc);
+    q.x=c.x+truncf((q.x-c.x)/g)*g; q.y=c.y+truncf((q.y-c.y)/g)*g;
+    return ImVec2(q.x*sc,q.y*sc);
+}
+static void layout_element_pos(ImVec2 disp,int i,ImVec2*c,float*r){
+    if(i<3){ action_button_pos(disp,i,c,r); return; }
+    *r=120.0f*configJoySize;
+    *c=(configLayoutX[3]>=0&&configLayoutY[3]>=0)?ImVec2(configLayoutX[3]*disp.x,configLayoutY[3]*disp.y):ImVec2(disp.x*0.18f,disp.y*0.75f);
+}
+static void layout_save(void){ configfile_save(configfile_name()); }
+
 static float hud_right_padding(ImVec2 disp);
 extern "C" float g_camDragPitch = 0.0f;
 extern float configSensH;
@@ -149,46 +175,17 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
 
 static SDL_FingerID s_menuFingerId = 0; // jari yang lagi megang menu ImGui
 
-// Tombol tes force-close (permintaan Shizeu): kecil, tengah atas,
-// selalu kelihatan, satu tap = crash beneran buat buktiin crash.log
-// + breadcrumb ketulis. Geometri satu sumber buat gambar + hit-test.
-static void test_fc_button_rect(ImVec2 disp, ImVec2 *pos, ImVec2 *size) {
-    float h = disp.y * 0.055f;
-    if (h < 34.0f) h = 34.0f;
-    if (h > 52.0f) h = 52.0f;
-    float w = h * 3.4f;
-    *size = ImVec2(w, h);
-    *pos = ImVec2(disp.x * 0.5f - w * 0.5f, disp.y * 0.012f);
-}
-static void test_force_close(void) {
-    // SIGSEGV beneran (bukan exit bersih): native crash handler
-    // nulis signal + fault_addr + breadcrumb ke crash.log, lalu
-    // re-raise SIG_DFL jadi app force close kayak crash asli.
-    volatile int *p = (volatile int *)0;
-    *p = 0xFC;
-    raise(SIGSEGV);
-    abort();
-}
 
 void imgui_menu_process_event(void *ev) {
     SDL_Event *event = (SDL_Event*)ev;
     ImGuiIO &io = ImGui::GetIO();
-    // Tap tombol TEST FC tengah atas: konsumsi duluan sebelum
-    // dialog/pause/camera, langsung force close.
-    if (event->type == SDL_FINGERDOWN && io.DisplaySize.x > 0 && io.DisplaySize.y > 0) {
-        ImVec2 bp, bs;
-        test_fc_button_rect(io.DisplaySize, &bp, &bs);
-        float px = event->tfinger.x * io.DisplaySize.x;
-        float py = event->tfinger.y * io.DisplaySize.y;
-        if (px >= bp.x && px <= bp.x + bs.x && py >= bp.y && py <= bp.y + bs.y)
-            test_force_close();
-    }
     // Navigasi sistem back (Android AC_BACK / Escape): nutup
     // window paling atas dulu, terakhir pause menu game.
     if (event->type == SDL_KEYDOWN
         && (event->key.keysym.sym == SDLK_AC_BACK
             || event->key.keysym.sym == SDLK_ESCAPE)) {
         extern bool g_showShaderWindow;
+        { if(g_editButtonMode){ g_editButtonMode=0; layout_save(); return; } }
         if (g_showShaderWindow) { g_showShaderWindow = false; return; }
         if (g_showDialogLog) { g_showDialogLog = false; return; }
         if (g_imgui_visible) { g_imgui_visible = false; return; }
@@ -361,6 +358,33 @@ void imgui_menu_process_event(void *ev) {
         SDL_Window *win = SDL_GetWindowFromID(event->tfinger.windowID);
         if (win) SDL_GetWindowSize(win, &w, &h);
         if (w == 0) { w = (int)io.DisplaySize.x; h = (int)io.DisplaySize.y; }
+        {
+          if (g_editButtonMode) {
+              ImVec2 disp((float)w,(float)h);
+              float px=event->tfinger.x*w, py=event->tfinger.y*h;
+              bool inTools = px>=s_toolsPos.x && px<=s_toolsPos.x+s_toolsSize.x && py>=s_toolsPos.y && py<=s_toolsPos.y+s_toolsSize.y;
+              if (inTools && s_layoutFinger==(SDL_FingerID)-1) {
+                  io.MousePos=ImVec2(px,py);
+                  if(event->type==SDL_FINGERDOWN) io.MouseDown[0]=true;
+                  if(event->type==SDL_FINGERUP) io.MouseDown[0]=false;
+                  ImGui_ImplSDL2_ProcessEvent(event); return;
+              }
+              if(event->type==SDL_FINGERDOWN){
+                  for(int i=3;i>=0;i--){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+                      float dx=px-c.x, dy=py-c.y;
+                      if(dx*dx+dy*dy<=r*r*1.44f){ s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
+              } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
+                  ImVec2 pos(s_layoutStartCenter.x+(px-s_layoutStartFinger.x), s_layoutStartCenter.y+(py-s_layoutStartFinger.y));
+                  pos=layout_snap(pos,disp);
+                  if(pos.x<0)pos.x=0; if(pos.x>disp.x)pos.x=disp.x;
+                  if(pos.y<0)pos.y=0; if(pos.y>disp.y)pos.y=disp.y;
+                  configLayoutX[s_layoutSel]=pos.x/disp.x; configLayoutY[s_layoutSel]=pos.y/disp.y;
+              } else if(event->type==SDL_FINGERUP && event->tfinger.fingerId==s_layoutFinger){
+                  s_layoutFinger=(SDL_FingerID)-1; layout_save();
+              }
+              io.MousePos=ImVec2(px,py); io.MouseDown[0]=false;
+              return;
+          } }
         // Menu kebuka = SEMUA sentuhan punya menu. Jari pertama yang
         // nekan jadi jari menu; jari lain diabaikan total biar tidak
         // nimpa MousePos/MouseDown (scroll loncat) dan tidak bocor
@@ -415,7 +439,6 @@ void imgui_menu_process_event(void *ev) {
                   }
               }
           } }
-        extern int g_editButtonMode;
         { extern short gMenuMode;
           if (gMenuMode == 1 || gMenuMode == 2 || gMenuMode == 3) { // pause/save menu: kamera mati, drag buat scroll item
               s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
@@ -470,6 +493,9 @@ static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r) {
     if (i == 0) { *c = ImVec2(disp.x - pad - base, disp.y - pad - base * 1.37f); *r = base; }
     else if (i == 1) { *c = ImVec2(disp.x - pad - base * 2.95f, disp.y - pad - base * 0.82f); *r = base * 0.82f; }
     else { *c = ImVec2(disp.x - pad - base * 2.75f, disp.y - pad - base * 2.77f); *r = base * 0.82f; }
+    if (configLayoutX[i] >= 0 && configLayoutY[i] >= 0)
+        *c = ImVec2(configLayoutX[i] * disp.x, configLayoutY[i] * disp.y);
+    *r *= configLayoutScale[i];
 }
 static float minimap_radius(ImVec2 disp) {
     float R = disp.y * 0.16f;
@@ -711,23 +737,17 @@ void imgui_menu_frame() {
     ImGui_ImplSDL2_NewFrame();
     ImGui::NewFrame();
     {
-        extern int g_editButtonMode;
-        extern float g_gridSize;
-        extern int g_showCenter;
-        if (g_editButtonMode && g_showCenter) {
-            ImDrawList* dl = ImGui::GetBackgroundDrawList();
-            ImVec2 sz = ImGui::GetIO().DisplaySize;
-            float cx = sz.x * 0.5f;
-            float cy = sz.y * 0.5f;
-            float gs = g_gridSize;
-            dl->AddLine(ImVec2(cx, 0), ImVec2(cx, sz.y), IM_COL32(255,255,255,255), 2.5f);
-            dl->AddLine(ImVec2(0, cy), ImVec2(sz.x, cy), IM_COL32(255,255,255,255), 2.5f);
-            for (float gx = cx + gs; gx < sz.x; gx += gs) dl->AddLine(ImVec2(gx, 0), ImVec2(gx, sz.y), IM_COL32(255,255,255,140), 1.5f);
-            for (float gx = cx - gs; gx > 0; gx -= gs) dl->AddLine(ImVec2(gx, 0), ImVec2(gx, sz.y), IM_COL32(255,255,255,140), 1.5f);
-            for (float gy = cy + gs; gy < sz.y; gy += gs) dl->AddLine(ImVec2(0, gy), ImVec2(sz.x, gy), IM_COL32(255,255,255,140), 1.5f);
-            for (float gy = cy - gs; gy > 0; gy -= gs) dl->AddLine(ImVec2(0, gy), ImVec2(sz.x, gy), IM_COL32(255,255,255,140), 1.5f);
-        }
-    }
+      if (g_editButtonMode && g_snapGrid) {
+        ImDrawList* dl = ImGui::GetBackgroundDrawList(); ImVec2 sz=ImGui::GetIO().DisplaySize;
+        float step=g_gridSize*layout_dp_scale(); if(step<2)step=2;
+        float cx=sz.x*0.5f, cy=sz.y*0.5f;
+        for(float x=cx; x<sz.x; x+=step) dl->AddLine(ImVec2(x,0),ImVec2(x,sz.y),IM_COL32(255,255,255,64),1.0f);
+        for(float x=cx-step; x>0; x-=step) dl->AddLine(ImVec2(x,0),ImVec2(x,sz.y),IM_COL32(255,255,255,64),1.0f);
+        for(float y=cy; y<sz.y; y+=step) dl->AddLine(ImVec2(0,y),ImVec2(sz.x,y),IM_COL32(255,255,255,64),1.0f);
+        for(float y=cy-step; y>0; y-=step) dl->AddLine(ImVec2(0,y),ImVec2(sz.x,y),IM_COL32(255,255,255,64),1.0f);
+        dl->AddLine(ImVec2(cx,0),ImVec2(cx,sz.y),IM_COL32(255,255,255,180),3.0f);
+        dl->AddLine(ImVec2(0,cy),ImVec2(sz.x,cy),IM_COL32(255,255,255,180),3.0f);
+      } }
     if (sToastTimer > 0 && sToast[0]) { ImGui::SetNextWindowPos(ImVec2(20, 20), ImGuiCond_Always); ImGui::Begin("##toast", NULL, ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize | ImGuiWindowFlags_AlwaysAutoResize); ImGui::Text("%s", sToast); ImGui::End(); }
 
     extern double g_perfMinimapMs; double mm_t0 = ImGui::GetTime();
@@ -965,36 +985,12 @@ void imgui_menu_frame() {
         dl->AddText(ImGui::GetFont(), 30.0f, ImVec2(88, 36), IM_COL32(80, 255, 120, 255), fpsBuf);
     }
 
-    // Tombol tes force-close tengah atas (selalu kelihatan).
-    {
-        ImVec2 disp = ImGui::GetIO().DisplaySize;
-        ImVec2 bp, bs;
-        test_fc_button_rect(disp, &bp, &bs);
-        ImGui::SetNextWindowPos(bp, ImGuiCond_Always);
-        ImGui::SetNextWindowSize(bs, ImGuiCond_Always);
-        ImGui::PushStyleVar(ImGuiStyleVar_WindowPadding, ImVec2(0, 0));
-        ImGui::PushStyleColor(ImGuiCol_WindowBg, ImVec4(0.55f, 0.05f, 0.05f, 0.88f));
-        ImGui::PushStyleColor(ImGuiCol_Button, ImVec4(0.75f, 0.08f, 0.08f, 0.95f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonHovered, ImVec4(0.85f, 0.12f, 0.12f, 1.0f));
-        ImGui::PushStyleColor(ImGuiCol_ButtonActive, ImVec4(0.95f, 0.18f, 0.18f, 1.0f));
-        if (ImGui::Begin("##testfc", NULL,
-                         ImGuiWindowFlags_NoTitleBar | ImGuiWindowFlags_NoResize |
-                         ImGuiWindowFlags_NoMove | ImGuiWindowFlags_NoScrollbar |
-                         ImGuiWindowFlags_NoSavedSettings)) {
-            if (ImGui::Button("TEST FC", bs))
-                test_force_close();
-        }
-        ImGui::End();
-        ImGui::PopStyleColor(4);
-        ImGui::PopStyleVar();
-    }
-
     // Tampilan joystick auto-center: texture HUD custom (assets/hud),
     // bukan icon/texture native game. Posisi/ukuran/opasitas dari Control.
     {
         extern int g_joyActive;
         extern float g_joyOriginNX, g_joyOriginNY, g_joyCurNX, g_joyCurNY;
-        extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
+        extern float configJoySize, configJoyOpacity;
         extern int gameplay_active(void);
         // Dialog/cutscene: joystick tidak muncul.
         if (g_joyActive && gameplay_active()) {
@@ -1016,10 +1012,8 @@ void imgui_menu_frame() {
             ImVec2 disp = ImGui::GetIO().DisplaySize;
             float baseR = 120.0f * configJoySize;
             float knobR = 52.0f * configJoySize;
-            ImVec2 center(g_joyOriginNX * disp.x + configJoyOffsetX,
-                          g_joyOriginNY * disp.y + configJoyOffsetY);
-            ImVec2 cur(g_joyCurNX * disp.x + configJoyOffsetX,
-                       g_joyCurNY * disp.y + configJoyOffsetY);
+            ImVec2 center(g_joyOriginNX * disp.x, g_joyOriginNY * disp.y);
+            ImVec2 cur(g_joyCurNX * disp.x, g_joyCurNY * disp.y);
             float dx = cur.x - center.x, dy = cur.y - center.y;
             float len = sqrtf(dx * dx + dy * dy);
             float maxOff = baseR - knobR * 0.4f;
@@ -1212,75 +1206,19 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             ImGui::SetNextItemWidth(-1);
             if (slider_int("##env", &tmpEnv, 0, 128)) { configEnvVolume = (unsigned int)tmpEnv; configfile_save(configfile_name()); }
         } else if (g_tab == 2) {
-            ImGui::Text("Joystick");
-            ImGui::Separator();
-            { extern float configJoySize, configJoyOpacity, configJoyOffsetX, configJoyOffsetY;
-              ImGui::Text("Ukuran Joystick"); ImGui::SetNextItemWidth(-1);
-              if (slider_float("##joySize", &configJoySize, 0.5f, 2.0f, "%.2f")) configfile_save(configfile_name());
-              ImGui::Text("Opasitas Joystick"); ImGui::SetNextItemWidth(-1);
-              if (slider_float("##joyOpacity", &configJoyOpacity, 0.1f, 1.0f, "%.2f")) configfile_save(configfile_name());
-              ImGui::Text("Posisi Joystick X (offset)"); ImGui::SetNextItemWidth(-1);
-              if (slider_float("##joyOffX", &configJoyOffsetX, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name());
-              ImGui::Text("Posisi Joystick Y (offset)"); ImGui::SetNextItemWidth(-1);
-              if (slider_float("##joyOffY", &configJoyOffsetY, -200.0f, 200.0f, "%.0f")) configfile_save(configfile_name()); }
-            ImGui::Separator();
-            ImGui::Text("Control - Camera Sensitivity");
-            ImGui::Separator();
-            ImGui::Text("Horizontal Sensitivity");
-            ImGui::SetNextItemWidth(-1);
-            if (slider_float("##sensH", &configSensH, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
-            ImGui::Text("Vertical Sensitivity");
-            ImGui::SetNextItemWidth(-1);
-            if (slider_float("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) { configfile_save(configfile_name()); } // Auto-save!
-            ImGui::TextWrapped("Default 1.0 = 18000 / 9000, Max 5.0");
-            ImGui::Separator();
-            ImGui::Text("Analog Stick Sensitivity");
-            ImGui::SetNextItemWidth(-1);
-            float analogSens = configAnalogSens;
-            if (slider_float("##analogSens", &configAnalogSens, 0.5f, 3.0f, "%.1f")) { configfile_save(configfile_name()); }
-            ImGui::Text("Invert Camera Y");
+            ImGui::Text("Camera Sensitivity"); ImGui::Separator();
+            ImGui::Text("Horizontal Sensitivity"); ImGui::SetNextItemWidth(-1);
+            if (slider_float("##sensH", &configSensH, 0.1f, 5.0f, "%.1f")) configfile_save(configfile_name());
+            ImGui::Text("Vertical Sensitivity"); ImGui::SetNextItemWidth(-1);
+            if (slider_float("##sensV", &configSensV, 0.1f, 5.0f, "%.1f")) configfile_save(configfile_name());
+            ImGui::TextWrapped("Default 1.0, Max 5.0");
             bool invertY = configInvertY != 0;
             if (ImGui::Checkbox("Invert Y", &invertY)) { configInvertY = invertY ? 1 : 0; configfile_save(configfile_name()); }
-            ImGui::Separator();
-            ImGui::Text("Touchscreen Button");
-            ImGui::SetNextItemWidth(-1);
-            static float touchScale = 1.0f;
-            ImGui::Text("Size");
-            if (slider_float("##touchScale", &touchScale, 0.5f, 1.5f, "%.1f")) { configfile_save(configfile_name()); }
-            ImGui::SetNextItemWidth(-1);
-            static float touchAlpha = 1.0f;
-            ImGui::Text("Opacity");
-            if (slider_float("##touchAlpha", &touchAlpha, 0.3f, 1.0f, "%.1f")) { configfile_save(configfile_name()); }
-            ImGui::Text("1.0 = normal");
-            ImGui::Separator();
-            ImGui::Text("Edit Button Position");
-            extern int g_editButtonMode;
-            extern int g_snapGrid;
-            extern float g_gridSize;
-            extern int g_showCenter;
-            if (g_editButtonMode == 0) {
-                if (ImGui::Button("Edit Button Position")) { g_editButtonMode = 1; }
-            } else {
-                ImGui::Text("Mode Edit: drag tombol di layar");
-                if (ImGui::Button("Done")) { g_editButtonMode = 0; configfile_save(configfile_name()); }
-            }
-            ImGui::Text("Snap to Grid");
-            {
-                bool snapGrid = g_snapGrid != 0;
-                if (ImGui::Checkbox("Snap to Grid", &snapGrid)) { g_snapGrid = snapGrid ? 1 : 0; configfile_save(configfile_name()); }
-            }
-            ImGui::Text("Grid Size");
-            ImGui::SetNextItemWidth(-1);
-            {
-                float gridSize = g_gridSize;
-                if (slider_float("##gridSize", &gridSize, 10.0f, 100.0f, "%.0f")) { g_gridSize = gridSize; configfile_save(configfile_name()); }
-            }
-            ImGui::Text("Show Center Lines");
-            {
-                bool showCenter = g_showCenter != 0;
-                if (ImGui::Checkbox("Show Center Lines", &showCenter)) { g_showCenter = showCenter ? 1 : 0; configfile_save(configfile_name()); }
-            }
-            if (ImGui::Button("Reset Position")) { { char btnpath[1024]; const char *up = getenv("SM64_USERPATH"); snprintf(btnpath, sizeof(btnpath), "%s/btn_pos.txt", up && up[0] ? up : "/sdcard/Android/data/com.zukiru.sm64port/files/user"); remove(btnpath); } extern int hasCustom[]; for (int i = 0; i < 32; i++) hasCustom[i] = 0; g_snapGrid = 1; g_gridSize = 50.0f; g_showCenter = 1; configfile_save(configfile_name()); }
+            ImGui::Separator(); ImGui::Text("Analog Stick Sensitivity"); ImGui::SetNextItemWidth(-1);
+            if (slider_float("##analogSens", &configAnalogSens, 0.5f, 3.0f, "%.1f")) configfile_save(configfile_name());
+            ImGui::Separator(); ImGui::Text("Touch Layout");
+            ImGui::TextWrapped("Move / Resize / Opacity tombol A, B, Z dan analog, snap to grid anchor center.");
+            if (ImGui::Button("Open Touch Layout Editor", ImVec2(-1, 0))) { g_editButtonMode = 1; g_imgui_visible = false; }
         } else if (g_tab == 3) {
             ImGui::TextWrapped("Hacks - sama kayak CHEATS bawaan game");
             ImGui::Separator();
@@ -1493,7 +1431,8 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                 ImVec2 c; float r;
                 action_button_pos(io.DisplaySize, i, &c, &r);
                 bool down = s_actFinger[i] != (SDL_FingerID)-1;
-                dl->AddCircleFilled(c, r, down ? IM_COL32(90, 170, 255, 200) : IM_COL32(20, 30, 50, 150), 48);
+                int ba=(int)(configLayoutOpacity[i]*255.0f); if(ba<0)ba=0; if(ba>255)ba=255;
+                dl->AddCircleFilled(c, r, down ? IM_COL32(90, 170, 255, 220) : IM_COL32(20, 30, 50, ba), 48);
                 dl->AddCircle(c, r, IM_COL32(140, 190, 240, 255), 48, 3.0f);
                 ImVec2 ts = ImGui::CalcTextSize(labels[i]);
                 dl->AddText(ImVec2(c.x - ts.x * 0.5f, c.y - ts.y * 0.5f), IM_COL32(255, 255, 255, 255), labels[i]);
@@ -1501,6 +1440,45 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         }
     skip_log_button:;
     }
+    {
+      if (g_editButtonMode) {
+        ImVec2 disp=ImGui::GetIO().DisplaySize; ImDrawList* dl=ImGui::GetForegroundDrawList();
+        const char* labels[4]={"A","B","Z","Analog"};
+        for(int i=0;i<4;i++){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+            float op=i<3?configLayoutOpacity[i]:configJoyOpacity; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
+            int a=(int)(op*255.0f);
+            dl->AddCircleFilled(c,r,IM_COL32(20,30,50,a),48);
+            dl->AddCircle(c,r,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?5.0f:3.0f);
+            ImVec2 ts=ImGui::CalcTextSize(labels[i]); dl->AddText(ImVec2(c.x-ts.x*0.5f,c.y-ts.y*0.5f),IM_COL32(255,255,255,255),labels[i]);
+            dl->AddCircleFilled(c,4.0f,IM_COL32(255,255,255,255),16);
+        }
+        ImGui::SetNextWindowPos(s_toolsPos,ImGuiCond_FirstUseEver);
+        if(!s_toolsMinimized) ImGui::SetNextWindowSize(ImVec2(380,0),ImGuiCond_FirstUseEver);
+        if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings)){
+            s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
+            if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize")) s_toolsMinimized=!s_toolsMinimized;
+            if(!s_toolsMinimized){
+                ImGui::Text("Move: drag tombol di layar");
+                for(int i=0;i<4;i++){ if(i)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
+                ImGui::Text("Selected: %s",labels[s_layoutSel]);
+                float* scalePtr=s_layoutSel<3?&configLayoutScale[s_layoutSel]:&configJoySize;
+                float* opPtr=s_layoutSel<3?&configLayoutOpacity[s_layoutSel]:&configJoyOpacity;
+                ImGui::Text("Resize"); ImGui::SetNextItemWidth(-1);
+                if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")) layout_save();
+                ImGui::Text("Opacity"); ImGui::SetNextItemWidth(-1);
+                if(slider_float("##layoutOpacity",opPtr,0.1f,1.0f,"%.2f")) layout_save();
+                bool snap=g_snapGrid!=0;
+                if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
+                ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
+                if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
+                if(ImGui::Button("Reset Layout")){ for(int i=0;i<4;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;} for(int i=0;i<3;i++){configLayoutScale[i]=1;configLayoutOpacity[i]=0.59f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
+                ImGui::SameLine();
+                if(ImGui::Button("Done")){ g_editButtonMode=0; layout_save(); }
+            }
+            s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
+        }
+        ImGui::End();
+      } }
     // Item langsung lepas pas jari diangkat, tapi HARUS sesudah semua
     // widget memproses release frame ini (klik button kepicu pas
     // release, kalau dibersihkan sebelum widget jalan kliknya batal).

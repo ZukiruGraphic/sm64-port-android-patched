@@ -99,14 +99,13 @@ bool         configShowFps       = false; // FPS counter, default OFF, toggle di
 float        configSensH         = 1.0f;
 extern int g_snapGrid;
 extern float g_gridSize;
-extern int g_showCenter;
-float configTouchScale = 1.0f;
-float configTouchAlpha = 1.0f;
+float configLayoutX[4] = {-1,-1,-1,-1};
+float configLayoutY[4] = {-1,-1,-1,-1};
+float configLayoutScale[3] = {1,1,1};
+float configLayoutOpacity[3] = {0.59f,0.59f,0.59f};
 float        configAnalogSens    = 1.0f;
 float        configJoySize       = 1.0f;  // ukuran tampilan joystick
 float        configJoyOpacity    = 0.85f; // opasitas joystick
-float        configJoyOffsetX    = 0.0f;  // offset posisi tampilan joystick
-float        configJoyOffsetY    = 0.0f;
 int          configInvertY       = 0;
 float        configZoom          = 800.0f; // Zoom Lakitu, default 800 // Horizontal Sensitivity, default 1.0 = 18000
 float        configSensV         = 1.0f; // Vertical Sensitivity, default 1.0 = 9000
@@ -137,16 +136,25 @@ static const struct ConfigOption options[] = {
     {.name = "analog_sens", .type = CONFIG_TYPE_FLOAT, .floatValue = &configAnalogSens},
     {.name = "joy_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoySize},
     {.name = "joy_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOpacity},
-    {.name = "joy_offset_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOffsetX},
-    {.name = "joy_offset_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configJoyOffsetY},
     {.name = "invert_y", .type = CONFIG_TYPE_BOOL, .boolValue = &configInvertY},
     {.name = "sens_h",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensH},
     {.name = "sens_v",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensV},
     {.name = "snap_grid", .type = CONFIG_TYPE_BOOL, .boolValue = &g_snapGrid},
     {.name = "grid_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &g_gridSize},
-    {.name = "show_center", .type = CONFIG_TYPE_BOOL, .boolValue = &g_showCenter},
-    {.name = "touch_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configTouchScale},
-    {.name = "touch_alpha", .type = CONFIG_TYPE_FLOAT, .floatValue = &configTouchAlpha},
+    {.name = "layout_a_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[0]},
+    {.name = "layout_a_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[0]},
+    {.name = "layout_b_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[1]},
+    {.name = "layout_b_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[1]},
+    {.name = "layout_z_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[2]},
+    {.name = "layout_z_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[2]},
+    {.name = "layout_joy_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[3]},
+    {.name = "layout_joy_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[3]},
+    {.name = "layout_a_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[0]},
+    {.name = "layout_b_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[1]},
+    {.name = "layout_z_scale", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutScale[2]},
+    {.name = "layout_a_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[0]},
+    {.name = "layout_b_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[1]},
+    {.name = "layout_z_opacity", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutOpacity[2]},
     {.name = "zoom",                 .type = CONFIG_TYPE_FLOAT, .floatValue = &configZoom},
     {.name = "master_volume",        .type = CONFIG_TYPE_UINT, .uintValue = &configMasterVolume},
     {.name = "music_volume",         .type = CONFIG_TYPE_UINT, .uintValue = &configMusicVolume},
@@ -322,17 +330,6 @@ void configfile_load(const char *filename) {
                         option = &options[i];
                         break;
                     }
-                }
-                if (strncmp(tokens[0], "btn_pos_", 8) == 0) {
-                    extern int hasCustom[];
-                    extern struct Position customPos[];
-                    int idx = atoi(tokens[0] + 8);
-                    if (idx >= 0 && idx < 32 && numTokens >= 3) {
-                        customPos[idx].x = atoi(tokens[1]);
-                        customPos[idx].y = atoi(tokens[2]);
-                        hasCustom[idx] = 1;
-                    }
-                    continue;
                 }
                 if (option == NULL)
                     printf("unknown option '%s'\n", tokens[0]);

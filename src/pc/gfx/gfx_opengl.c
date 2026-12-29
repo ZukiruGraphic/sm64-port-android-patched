@@ -421,7 +421,7 @@ static struct ShaderProgram *gfx_opengl_create_and_load_new_shader(uint32_t shad
         fprintf(stderr, "%s\n", &error_log[0]);
 #ifdef __ANDROID__
         { FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
-           if (cl) { fprintf(cl, "shader compile fail vertex version=4.1.6: %s\n", &error_log[0]); fflush(cl); fclose(cl); } }
+           if (cl) { fprintf(cl, "shader compile fail vertex version=4.2.0: %s\n", &error_log[0]); fflush(cl); fclose(cl); } }
 #endif
         sys_fatal("vertex shader compilation failed (see crash.log)");
     }
@@ -439,7 +439,7 @@ static struct ShaderProgram *gfx_opengl_create_and_load_new_shader(uint32_t shad
         fprintf(stderr, "%s\n", &error_log[0]);
 #ifdef __ANDROID__
         { FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
-           if (cl) { fprintf(cl, "shader compile fail fragment version=4.1.6: %s\n", &error_log[0]); fflush(cl); fclose(cl); } }
+           if (cl) { fprintf(cl, "shader compile fail fragment version=4.2.0: %s\n", &error_log[0]); fflush(cl); fclose(cl); } }
 #endif
         sys_fatal("fragment shader compilation failed (see crash.log)");
     }
@@ -699,7 +699,7 @@ static void gfx_opengl_init(void) {
                rend ? rend : "?", vend ? vend : "?", vers ? vers : "?");
         FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
         if (cl) {
-            fprintf(cl, "session start version=4.1.6 renderer=%s vendor=%s gl=%s\n",
+            fprintf(cl, "session start version=4.2.0 renderer=%s vendor=%s gl=%s\n",
                     rend ? rend : "?", vend ? vend : "?", vers ? vers : "?");
             fflush(cl);
             { extern int fsync(int); fsync(fileno(cl)); }
@@ -938,7 +938,7 @@ static GLuint post_compile(const char *fs, const char *what) {
         printf("post shader %s COMPILE FAIL: %s\n", what, log);
 #ifdef __ANDROID__
         { FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
-          if (cl) { fprintf(cl, "post shader %s compile fail version=4.1.6: %s\n", what, log); fflush(cl); fclose(cl); } }
+          if (cl) { fprintf(cl, "post shader %s compile fail version=4.2.0: %s\n", what, log); fflush(cl); fclose(cl); } }
 #endif
         glDeleteShader(v); glDeleteShader(f);
         return 0;
@@ -952,7 +952,7 @@ static GLuint post_compile(const char *fs, const char *what) {
         printf("post shader %s LINK FAIL: %s\n", what, log);
 #ifdef __ANDROID__
         { FILE *cl = fopen("/storage/emulated/0/SuperMario64/crash.log", "a");
-          if (cl) { fprintf(cl, "post shader %s link fail version=4.1.6: %s\n", what, log); fflush(cl); fclose(cl); } }
+          if (cl) { fprintf(cl, "post shader %s link fail version=4.2.0: %s\n", what, log); fflush(cl); fclose(cl); } }
 #endif
         glDeleteProgram(prog);
         return 0;
