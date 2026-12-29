@@ -122,6 +122,37 @@ void touchscreen_set_held(int button, int down) {
     if (down) s_heldButtons |= button;
     else s_heldButtons &= ~button;
 }
+// Kepemilikan gestur per jari: satu fingerId = satu owner sejak
+// touch-down sampai touch-up. ImGui jalan duluan di event loop, jadi
+// tombol A/B/Z, kamera, dan icon HUD klaim di sana; touch_down di
+// sini TIDAK boleh klaim ulang jari yang sama jadi analog/tap
+// (itu tabrakan klik pertama tombol area kiri vs analog, dan jari
+// ketiga/keempat yang nimpa owner jari lain).
+// touchID = SDL fingerId + 1 (fingerId 0 valid, sentinel tetap 0).
+enum TouchOwner { TO_NONE=0, TO_ANALOG=1, TO_BUTTON=2, TO_CAMERA=3,
+                  TO_HUD=4, TO_MENU=5, TO_TAP=6 };
+#define TOUCH_OWNER_SLOTS 16
+static int s_ownerTouch[TOUCH_OWNER_SLOTS];
+static int s_ownerKind[TOUCH_OWNER_SLOTS];
+int touchscreen_owner_of(int touchID) {
+    for (int i = 0; i < TOUCH_OWNER_SLOTS; i++)
+        if (s_ownerTouch[i] == touchID) return s_ownerKind[i];
+    return TO_NONE;
+}
+int touchscreen_claim_owner(int touchID, int owner) {
+    if (touchID == 0) return 0;
+    int cur = touchscreen_owner_of(touchID);
+    if (cur != TO_NONE) return cur == owner;
+    for (int i = 0; i < TOUCH_OWNER_SLOTS; i++)
+        if (s_ownerTouch[i] == 0) {
+            s_ownerTouch[i] = touchID; s_ownerKind[i] = owner; return 1;
+        }
+    return 0;
+}
+void touchscreen_release_owner(int touchID) {
+    for (int i = 0; i < TOUCH_OWNER_SLOTS; i++)
+        if (s_ownerTouch[i] == touchID) { s_ownerTouch[i] = 0; s_ownerKind[i] = TO_NONE; }
+}
 static int s_tapFinger = 0;
 // Antrean advance dialog level-game: tap pas dialog langsung di-queue
 // di touch_down (bukan nunggu touch_up + pulse A). Jalur lama rapuh:
@@ -171,6 +202,25 @@ static void menu_touch_pos(struct TouchEvent* event, float *x, float *y) {
 
 void touch_down(struct TouchEvent* event) {
     struct Position pos;
+    // Jari sudah diklaim ImGui (tombol/kamera/HUD/menu): jangan
+    // klaim ulang jadi analog di sini. Pengecualian: jari kamera di
+    // title/file-select harus jadi jari menu-touch, dan jari kamera
+    // pas cutscene tetap kandidat tap skip (kamera tidak menghalangi
+    // tap singkat), tanpa mengambil alih analog.
+    { int ow = touchscreen_owner_of(event->touchID);
+      if (ow == TO_CAMERA && !g_editButtonMode && g_menuTouchMode != 0
+          && gGlobalTimer - g_menuTouchModeFrame <= 10) {
+          touchscreen_release_owner(event->touchID);
+      } else if (ow != TO_NONE) {
+          if (ow == TO_CAMERA && s_tapFinger == 0
+              && g_cutsceneTouchSkippable
+              && gGlobalTimer - g_cutsceneTouchFrame <= 10) {
+              s_tapFinger = event->touchID;
+              s_tapStartX = event->x; s_tapStartY = event->y;
+              s_tapStartFrame = gGlobalTimer;
+          }
+          return;
+      } }
     // Menu clickable: tap di mana aja = klik di titik itu, jangan aktifin
     // tombol/joystick virtual di bawahnya (biar gak dobel A/START di kursor lama).
     // Tap di area ImGui tetap buat ImGui.
@@ -180,6 +230,8 @@ void touch_down(struct TouchEvent* event) {
         if (!imgui_wants_capture()) {
             float mx, my;
             menu_touch_pos(event, &mx, &my);
+            if (s_menuTouchFinger != 0) return; // jari menu pertama menang
+            if (!touchscreen_claim_owner(event->touchID, TO_MENU)) return;
             s_menuTouchFinger = event->touchID;
             if (g_menuTouchMode == 1) {
                 // Kursor tangan title ngikut jari dari titik sentuh pertama.
@@ -225,10 +277,14 @@ void touch_down(struct TouchEvent* event) {
       }
       if (!g_editButtonMode && !imgui_menu_open()
           && (dialogTap || !imgui_wants_capture())) {
-          s_tapFinger = event->touchID;
-          s_tapStartX = event->x;
-          s_tapStartY = event->y;
-          s_tapStartFrame = gGlobalTimer;
+          // Kandidat tap pertama menang; jari ketiga/keempat tidak
+          // nimpa tap yang lagi jalan.
+          if (s_tapFinger == 0) {
+              s_tapFinger = event->touchID;
+              s_tapStartX = event->x;
+              s_tapStartY = event->y;
+              s_tapStartFrame = gGlobalTimer;
+          }
           float joyCx = (configLayoutX[3] >= 0 && configLayoutY[3] >= 0) ? configLayoutX[3] : 0.18f;
           float joyCy = (configLayoutX[3] >= 0 && configLayoutY[3] >= 0) ? configLayoutY[3] : 0.75f;
           float joyDx = (event->x - joyCx) * (float)(g_sdlWinW > 0 ? g_sdlWinW : 1280);
@@ -236,7 +292,8 @@ void touch_down(struct TouchEvent* event) {
           float joyR = 120.0f * configJoySize;
           int joyHit = configAnalogAutoCenter ? (event->x < 0.4f)
                                               : (joyDx * joyDx + joyDy * joyDy <= joyR * joyR);
-          if (joyHit && s_moveFinger == 0 && gameplay_active()) {
+          if (joyHit && s_moveFinger == 0 && gameplay_active()
+              && touchscreen_claim_owner(event->touchID, TO_ANALOG)) {
               s_moveFinger = event->touchID;
               float ox = configAnalogAutoCenter ? event->x : joyCx;
               float oy = configAnalogAutoCenter ? event->y : joyCy;
@@ -247,13 +304,19 @@ void touch_down(struct TouchEvent* event) {
               g_joyActive = 1;
               g_joyOriginNX = ox; g_joyOriginNY = oy;
               g_joyCurNX = event->x; g_joyCurNY = event->y;
+          } else if (s_tapFinger == event->touchID) {
+              touchscreen_claim_owner(event->touchID, TO_TAP);
           }
       } }
 }
 
 void touch_motion(struct TouchEvent* event) {
+    { int ow = touchscreen_owner_of(event->touchID);
+      if (ow == TO_BUTTON || ow == TO_CAMERA || ow == TO_HUD) return; }
     // Dialog/cutscene: joystick batal, tidak boleh muncul.
-    if (!gameplay_active()) { s_moveFinger = 0; g_joyActive = 0; }
+    if (!gameplay_active() && s_moveFinger != 0) {
+        touchscreen_release_owner(s_moveFinger); s_moveFinger = 0; g_joyActive = 0;
+    }
     // Drag pas dialog: lepas input A/B dulu, biar teks yang lagi
     // scroll bisa dibaca, tidak ke-skip/kecepat sama input nempel.
     if (event->touchID == s_tapFinger && g_cutsceneTouchDialog
@@ -269,6 +332,7 @@ void touch_motion(struct TouchEvent* event) {
     // menu tidak boleh bocor jadi gerak Mario.
     { extern int imgui_menu_open(void);
       if (imgui_menu_open()) {
+          if (s_moveFinger != 0) touchscreen_release_owner(s_moveFinger);
           s_moveFinger = 0;
           g_joyActive = 0;
           return;
@@ -346,6 +410,7 @@ void touch_up(struct TouchEvent* event) {
         }
         s_menuTouchFinger = 0;
         s_menuTouchKind = 0;
+        touchscreen_release_owner(event->touchID);
         return;
     }
     if (event->touchID == s_moveFinger) { s_moveFinger = 0; g_joyActive = 0; }
@@ -375,6 +440,7 @@ void touch_up(struct TouchEvent* event) {
             }
         }
     }
+    touchscreen_release_owner(event->touchID);
 }
 
 ALIGNED8 static const u8 texture_button[] = {

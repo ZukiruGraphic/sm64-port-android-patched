@@ -45,9 +45,37 @@ static float sToastTimer = 0;
 extern "C" float g_camDragYaw = 0.0f;
 extern "C" void touchscreen_set_held(int button, int down);
 extern "C" int gameplay_active(void);
-static SDL_FingerID s_actFinger[3] = {(SDL_FingerID)-1, (SDL_FingerID)-1, (SDL_FingerID)-1}; // ID jari pertama bisa 0!
+// Satu tombol bisa ditahan beberapa jari; held lepas cuma kalau
+// jari terakhirnya lepas/geser keluar. ID jari pertama bisa 0,
+// sentinel selalu -1.
+static SDL_FingerID s_actFingers[3][8];
+static int s_actFingerCount[3] = {0, 0, 0};
+static bool act_finger_has(int i, SDL_FingerID f) {
+    for (int k = 0; k < s_actFingerCount[i]; k++) if (s_actFingers[i][k] == f) return true;
+    return false;
+}
+static void act_finger_add(int i, SDL_FingerID f) {
+    if (!act_finger_has(i, f) && s_actFingerCount[i] < 8)
+        s_actFingers[i][s_actFingerCount[i]++] = f;
+}
+static void act_finger_remove(int i, SDL_FingerID f) {
+    for (int k = 0; k < s_actFingerCount[i]; k++)
+        if (s_actFingers[i][k] == f) {
+            s_actFingers[i][k] = s_actFingers[i][--s_actFingerCount[i]];
+            return;
+        }
+}
+// Registry kepemilikan gestur per jari (di controller_touchscreen.c):
+// 1 analog, 2 tombol, 3 kamera, 4 HUD, 5 menu, 6 tap.
+extern "C" int touchscreen_claim_owner(int touchID, int owner);
+extern "C" int touchscreen_owner_of(int touchID);
+extern "C" void touchscreen_release_owner(int touchID);
+static int finger_touch_id(SDL_FingerID f) { return (int)f + 1; }
+static SDL_FingerID s_hudFingerId = (SDL_FingerID)-1; // jari icon HUD (gear/log/pause)
 static const int kActMask[3] = {0x8000, 0x4000, 0x2000};
-static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r); extern "C" int g_editButtonMode;
+static void action_button_pos(ImVec2 disp, int i, ImVec2 *c, float *r);
+static ImVec2 gear_center(ImVec2 disp);
+static float gear_radius(ImVec2 disp); extern "C" int g_editButtonMode;
 extern "C" int g_snapGrid;
 extern "C" float g_gridSize;
 extern float configLayoutX[4], configLayoutY[4], configLayoutScale[3], configLayoutOpacity[3];
@@ -88,7 +116,7 @@ extern float configZoom; // Zoom Lakitu dari Z+ / Z- baru, bukan DPad game
 extern "C" int g_ZoomHold; // -1 = Z- tahan, 0 = diam, 1 = Z+ tahan
 static float s_lastFingerX = -1;
 static float s_camDxSmooth = 0, s_camDySmooth = 0; // filter drag, biar geser halus
-static SDL_FingerID s_camFingerId = 0; // Jari kamera, biar gak ketimpa jari joystick
+static SDL_FingerID s_camFingerId = (SDL_FingerID)-1; // Jari kamera, biar gak ketimpa jari joystick
 static float s_lastFingerY = -1;
 
 extern "C" {
@@ -175,7 +203,7 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
     ImGui_ImplOpenGL3_Init("#version 100");
 }
 
-static SDL_FingerID s_menuFingerId = 0; // jari yang lagi megang menu ImGui
+static SDL_FingerID s_menuFingerId = (SDL_FingerID)-1; // jari yang lagi megang menu ImGui
 
 
 void imgui_menu_process_event(void *ev) {
@@ -255,6 +283,8 @@ void imgui_menu_process_event(void *ev) {
           int lo = (gDialogBoxState == 2) ? 0 : 1;
           int hi = (gDialogBoxState == 2) ? 15 : 2;
           if (event->type == SDL_FINGERDOWN) {
+              if (s_pauseFinger != -1) return;
+              touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
               s_pauseFinger = (long long) event->tfinger.fingerId;
               s_pauseAnchorY = s_pauseStartY = event->tfinger.y;
               s_pauseAccum = 0.0f;
@@ -292,6 +322,7 @@ void imgui_menu_process_event(void *ev) {
           } else if (event->type == SDL_FINGERUP
                      && (long long) event->tfinger.fingerId == s_pauseFinger) {
               s_pauseFinger = -1;
+              touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
               s_pauseAccum = 0.0f;
               // Tap tanpa geser jauh = klik item terpilih.
               if (fabsf(event->tfinger.y - s_pauseStartY) < 0.02f)
@@ -323,6 +354,8 @@ void imgui_menu_process_event(void *ev) {
           extern int gSaveTouchConfirm;
           extern void menu_touch_scroll_sound(void);
           if (event->type == SDL_FINGERDOWN) {
+              if (s_saveFinger != -1) return;
+              touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
               s_saveFinger = (long long) event->tfinger.fingerId;
               s_saveAnchorY = s_saveStartY = event->tfinger.y;
               s_saveStartX = event->tfinger.x;
@@ -340,6 +373,7 @@ void imgui_menu_process_event(void *ev) {
           } else if (event->type == SDL_FINGERUP
                      && (long long) event->tfinger.fingerId == s_saveFinger) {
               s_saveFinger = -1;
+              touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
               // Tap tanpa geser jauh = konfirmasi.
               if (fabsf(event->tfinger.y - s_saveStartY) < 0.02f
                   && fabsf(event->tfinger.x - s_saveStartX) < 0.03f) {
@@ -366,15 +400,16 @@ void imgui_menu_process_event(void *ev) {
               float px=event->tfinger.x*w, py=event->tfinger.y*h;
               bool inTools = px>=s_toolsPos.x && px<=s_toolsPos.x+s_toolsSize.x && py>=s_toolsPos.y && py<=s_toolsPos.y+s_toolsSize.y;
               if (inTools && s_layoutFinger==(SDL_FingerID)-1) {
+                  if (event->type==SDL_FINGERDOWN) touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
                   io.MousePos=ImVec2(px,py);
                   if(event->type==SDL_FINGERDOWN) io.MouseDown[0]=true;
-                  if(event->type==SDL_FINGERUP) io.MouseDown[0]=false;
+                  if(event->type==SDL_FINGERUP){ io.MouseDown[0]=false; touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId)); }
                   ImGui_ImplSDL2_ProcessEvent(event); return;
               }
               if(event->type==SDL_FINGERDOWN){
                   for(int i=(configAnalogAutoCenter?2:3);i>=0;i--){ ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
-                      if(dx*dx+dy*dy<=r*r*1.44f){ s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
+                      if(dx*dx+dy*dy<=r*r*1.44f){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
                   ImVec2 pos(s_layoutStartCenter.x+(px-s_layoutStartFinger.x), s_layoutStartCenter.y+(py-s_layoutStartFinger.y));
                   pos=layout_snap(pos,disp);
@@ -382,7 +417,7 @@ void imgui_menu_process_event(void *ev) {
                   if(pos.y<0)pos.y=0; if(pos.y>disp.y)pos.y=disp.y;
                   configLayoutX[s_layoutSel]=pos.x/disp.x; configLayoutY[s_layoutSel]=pos.y/disp.y;
               } else if(event->type==SDL_FINGERUP && event->tfinger.fingerId==s_layoutFinger){
-                  s_layoutFinger=(SDL_FingerID)-1; layout_save();
+                  s_layoutFinger=(SDL_FingerID)-1; touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId)); layout_save();
               }
               io.MousePos=ImVec2(px,py); io.MouseDown[0]=false;
               return;
@@ -392,25 +427,39 @@ void imgui_menu_process_event(void *ev) {
         // nimpa MousePos/MouseDown (scroll loncat) dan tidak bocor
         // jadi move/camera di luar menu.
         if (g_imgui_visible || g_showDialogLog) {
-            if (event->type == SDL_FINGERDOWN && s_menuFingerId == 0)
+            if (event->type == SDL_FINGERDOWN && s_menuFingerId == (SDL_FingerID)-1) {
+                touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
                 s_menuFingerId = event->tfinger.fingerId;
+            }
             if (event->tfinger.fingerId != s_menuFingerId) return;
             io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
             if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
             if (event->type == SDL_FINGERUP) {
                 io.MouseDown[0] = false;
-                s_menuFingerId = 0;
+                s_menuFingerId = (SDL_FingerID)-1;
+                touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
             }
             // Kamera/move dimatikan total selama menu kebuka.
-            s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
+            if (s_camFingerId != (SDL_FingerID)-1) touchscreen_release_owner(finger_touch_id(s_camFingerId));
+            s_camFingerId = (SDL_FingerID)-1; s_lastFingerX = -1; s_lastFingerY = -1;
             g_camDragYaw = 0; g_camDragPitch = 0;
             ImGui_ImplSDL2_ProcessEvent(event);
             return;
         }
-        s_menuFingerId = 0;
-        io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
-        if (event->type == SDL_FINGERDOWN) io.MouseDown[0] = true;
-        if (event->type == SDL_FINGERUP) io.MouseDown[0] = false;
+        s_menuFingerId = (SDL_FingerID)-1;
+        // Mouse ImGui cuma milik jari HUD/menu. Jari analog/kamera/
+        // tombol TIDAK boleh nimpa MousePos/MouseDown: itu yang bikin
+        // jari ketiga membatalkan klik icon dan geser posisi mouse.
+        if (event->tfinger.fingerId == s_hudFingerId) {
+            io.MousePos = ImVec2(event->tfinger.x * w, event->tfinger.y * h);
+            if (event->type == SDL_FINGERUP) {
+                io.MouseDown[0] = false;
+                s_hudFingerId = (SDL_FingerID)-1;
+                touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
+                return;
+            }
+            return;
+        }
 
         // Free cam: drag jari di area game = muter kamera, cuma pas
         // menu ImGui TERTUTUP (menu kebuka ditangani di atas).
@@ -419,35 +468,74 @@ void imgui_menu_process_event(void *ev) {
           {
               int gpAktif = gameplay_active();
               ImVec2 disp((float)w, (float)h);
+              float px = event->tfinger.x * w, py = event->tfinger.y * h;
+              // Jari yang sudah jadi pemilik tombol: konsumsi total,
+              // geser keluar = lepas jari itu saja (held tetap kalau
+              // jari lain masih nahan tombol yang sama).
               for (int i = 0; i < 3; i++) {
+                  if (!act_finger_has(i, event->tfinger.fingerId)) continue;
                   ImVec2 c; float r;
                   action_button_pos(disp, i, &c, &r);
-                  float px = event->tfinger.x * w, py = event->tfinger.y * h;
                   float ddx = px - c.x, ddy = py - c.y;
-                  if (gpAktif && event->type == SDL_FINGERDOWN && ddx * ddx + ddy * ddy <= r * r * 1.44f) {
-                      s_actFinger[i] = event->tfinger.fingerId;
-                      touchscreen_set_held(kActMask[i], 1);
-                      return;
-                  }
-                  if (s_actFinger[i] == event->tfinger.fingerId) {
-                      // Jari tombol dikonsumsi total: tidak jadi kamera.
-                      // Geser keluar tombol = lepas, tidak ke-hold.
-                      if (event->type == SDL_FINGERUP
-                          || ddx * ddx + ddy * ddy > r * r * 1.96f) {
-                          s_actFinger[i] = (SDL_FingerID)-1;
+                  if (event->type == SDL_FINGERUP
+                      || ddx * ddx + ddy * ddy > r * r * 1.96f) {
+                      act_finger_remove(i, event->tfinger.fingerId);
+                      if (s_actFingerCount[i] == 0)
                           touchscreen_set_held(kActMask[i], 0);
+                      if (event->type == SDL_FINGERUP)
+                          touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
+                  }
+                  return;
+              }
+              // Sentuhan PERTAMA di dalam tombol = klaim tombol, menang
+              // atas zona analog kiri (tombol hasil layout editor bisa
+              // di area kiri). Slide-in dari luar tidak pernah klaim:
+              // cuma FINGERDOWN yang dicek di sini.
+              if (gpAktif && event->type == SDL_FINGERDOWN
+                  && touchscreen_owner_of(finger_touch_id(event->tfinger.fingerId)) == 0) {
+                  for (int i = 0; i < 3; i++) {
+                      ImVec2 c; float r;
+                      action_button_pos(disp, i, &c, &r);
+                      float ddx = px - c.x, ddy = py - c.y;
+                      if (ddx * ddx + ddy * ddy <= r * r * 1.44f) {
+                          touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2);
+                          act_finger_add(i, event->tfinger.fingerId);
+                          touchscreen_set_held(kActMask[i], 1);
+                          return;
                       }
-                      return;
+                  }
+              }
+              // Icon HUD (log/gear/pause): klaim sebagai jari HUD dan
+              // satu-satunya yang menggerakkan mouse ImGui, biar tap
+              // jari ketiga tetap klik walau analog+kamera ditahan.
+              if (gpAktif && event->type == SDL_FINGERDOWN
+                  && s_hudFingerId == (SDL_FingerID)-1
+                  && touchscreen_owner_of(finger_touch_id(event->tfinger.fingerId)) == 0) {
+                  ImVec2 center = gear_center(disp);
+                  float R = gear_radius(disp);
+                  ImVec2 icons[3] = { ImVec2(center.x - R * 4.0f - 28.0f, center.y),
+                                      ImVec2(center.x - R * 2.0f - 14.0f, center.y),
+                                      center };
+                  for (int i = 0; i < 3; i++) {
+                      float ddx = px - icons[i].x, ddy = py - icons[i].y;
+                      if (ddx * ddx + ddy * ddy <= (R + 8) * (R + 8)) {
+                          touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 4);
+                          s_hudFingerId = event->tfinger.fingerId;
+                          io.MousePos = ImVec2(px, py);
+                          io.MouseDown[0] = true;
+                          return;
+                      }
                   }
               }
           } }
         { extern short gMenuMode;
           if (gMenuMode == 1 || gMenuMode == 2 || gMenuMode == 3) { // pause/save menu: kamera mati, drag buat scroll item
-              s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1;
+              if (s_camFingerId != (SDL_FingerID)-1) touchscreen_release_owner(finger_touch_id(s_camFingerId));
+              s_camFingerId = (SDL_FingerID)-1; s_lastFingerX = -1; s_lastFingerY = -1;
               g_camDragYaw = 0; g_camDragPitch = 0;
               return;
           } }
-        if (g_editButtonMode) { s_camFingerId = 0; s_lastFingerX = -1; s_lastFingerY = -1; g_camDragYaw = 0; g_camDragPitch = 0; } // BLOCK: pas edit, drag area kosong jangan jadi jari kamera
+        if (g_editButtonMode) { if (s_camFingerId != (SDL_FingerID)-1) touchscreen_release_owner(finger_touch_id(s_camFingerId)); s_camFingerId = (SDL_FingerID)-1; s_lastFingerX = -1; s_lastFingerY = -1; g_camDragYaw = 0; g_camDragPitch = 0; } // BLOCK: pas edit, drag area kosong jangan jadi jari kamera
         else if (event->type == SDL_FINGERDOWN) {
             // Block 40% kiri buat joystick + bedain jari pake fingerId
             // Kalo jari kamera udah ada, jangan timpa sama jari joystick / jari kedua
@@ -455,9 +543,12 @@ void imgui_menu_process_event(void *ev) {
             float joyPx=event->tfinger.x*w-joyC.x, joyPy=event->tfinger.y*h-joyC.y;
             bool joyBlock = configAnalogAutoCenter ? (event->tfinger.x < 0.4f)
                                                    : (joyPx*joyPx+joyPy*joyPy <= joyR*joyR);
-            if (io.WantCaptureMouse || joyBlock || s_camFingerId != 0) {
-                // Bukan jari kamera, biarin
+            if (joyBlock || s_camFingerId != (SDL_FingerID)-1
+                || touchscreen_owner_of(finger_touch_id(event->tfinger.fingerId)) != 0) {
+                // Bukan jari kamera (zona analog / kamera sudah ada /
+                // jari ini sudah punya owner), biarin
             } else {
+                touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 3);
                 s_camFingerId = event->tfinger.fingerId;
                 s_lastFingerX = event->tfinger.x;
                 s_lastFingerY = event->tfinger.y;
@@ -479,7 +570,8 @@ void imgui_menu_process_event(void *ev) {
             if (event->tfinger.fingerId == s_camFingerId) {
                 s_lastFingerX = -1;
                 s_lastFingerY = -1;
-                s_camFingerId = 0; s_camDxSmooth = 0; s_camDySmooth = 0;
+                s_camFingerId = (SDL_FingerID)-1; s_camDxSmooth = 0; s_camDySmooth = 0;
+                touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId));
             }
         }
     }
@@ -732,10 +824,10 @@ void imgui_menu_frame() {
     { extern int gameplay_active(void);
       if (!gameplay_active()) {
           for (int i = 0; i < 3; i++) {
-              if (s_actFinger[i] != (SDL_FingerID)-1) {
-                  s_actFinger[i] = (SDL_FingerID)-1;
-                  touchscreen_set_held(kActMask[i], 0);
-              }
+              for (int k = 0; k < s_actFingerCount[i]; k++)
+                  touchscreen_release_owner(finger_touch_id(s_actFingers[i][k]));
+              s_actFingerCount[i] = 0;
+              touchscreen_set_held(kActMask[i], 0);
           }
       } }
     g_imgui_fullscreen = configWindow.fullscreen;
@@ -1445,7 +1537,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             for (int i = 0; i < 3; i++) {
                 ImVec2 c; float r;
                 action_button_pos(io.DisplaySize, i, &c, &r);
-                bool down = s_actFinger[i] != (SDL_FingerID)-1;
+                bool down = s_actFingerCount[i] > 0;
                 int ba=(int)(configLayoutOpacity[i]*255.0f); if(ba<0)ba=0; if(ba>255)ba=255;
                 dl->AddCircleFilled(c, r, down ? IM_COL32(90, 170, 255, 220) : IM_COL32(20, 30, 50, ba), 48);
                 dl->AddCircle(c, r, IM_COL32(140, 190, 240, 255), 48, 3.0f);
