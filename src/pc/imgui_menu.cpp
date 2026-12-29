@@ -82,10 +82,19 @@ extern float configLayoutX[7], configLayoutY[7], configLayoutScale[7], configLay
 extern float configJoySize, configJoyOpacity;
 static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog 4=Log 5=Settings 6=Pause
 static bool s_toolsMinimized = false;
-static ImVec2 s_toolsPos(24, 24), s_toolsSize(360, 420);
+static ImVec2 s_toolsPos(24, 24), s_toolsSize(640, 640);
+static SDL_FingerID s_toolsFinger = (SDL_FingerID)-1; // jari pemilik panel Layout Tools
 static SDL_FingerID s_layoutFinger = (SDL_FingerID)-1;
 static ImVec2 s_layoutStartCenter, s_layoutStartFinger;
 static float layout_dp_scale(void){ float sc=ImGui::GetIO().FontGlobalScale; return sc>0?sc:1.0f; }
+// Representasi elemen di editor digedein biar gampang dilihat/dipegang:
+// radius gambar+hitbox = max(1.3x ukuran asli, 32dp). Ukuran asli HUD
+// tidak berubah, tetap digambar sebagai lingkaran dalam. Pusat elemen
+// (anchor snap) sama persis, jadi posisi hasil drag tidak bergeser.
+static float layout_editor_radius(float r){
+    float er=r*1.3f; float minR=32.0f*layout_dp_scale();
+    return er>minR?er:minR;
+}
 // PPSSPP TouchControlLayoutScreen: grid origin = screen center, anchor =
 // control center, snap = center + trunc((pos-center)/grid)*grid (fmod
 // toward center, bukan round/floor). Grid dalam dp, default 64, 2..256.
@@ -211,6 +220,10 @@ void imgui_menu_init(SDL_Window *window, void *gl_context) {
     }
     ImGui::GetStyle().ScaleAllSizes(scale);
     io.ConfigFlags |= ImGuiConfigFlags_IsTouchScreen;
+    // Drag badan/background window tidak memindah window: pindah cuma
+    // dari title bar. Window lain NoMove/NoTitleBar, jadi ini cuma
+    // berpengaruh ke Layout Tools (scroll-nya cuma dari scrollbar).
+    io.ConfigWindowsMoveFromTitleBarOnly = true;
     ImGui_ImplSDL2_InitForOpenGL(window, gl_context);
     ImGui_ImplOpenGL3_Init("#version 100");
 }
@@ -227,7 +240,7 @@ void imgui_menu_process_event(void *ev) {
         && (event->key.keysym.sym == SDLK_AC_BACK
             || event->key.keysym.sym == SDLK_ESCAPE)) {
         extern bool g_showShaderWindow;
-        { if(g_editButtonMode){ g_editButtonMode=0; layout_save(); return; } }
+        { if(g_editButtonMode){ g_editButtonMode=0; s_toolsFinger=(SDL_FingerID)-1; io.MouseDown[0]=false; layout_save(); return; } }
         if (g_showShaderWindow) { g_showShaderWindow = false; return; }
         if (g_showDialogLog) { g_showDialogLog = false; return; }
         if (g_imgui_visible) { g_imgui_visible = false; return; }
@@ -411,17 +424,31 @@ void imgui_menu_process_event(void *ev) {
               ImVec2 disp((float)w,(float)h);
               float px=event->tfinger.x*w, py=event->tfinger.y*h;
               bool inTools = px>=s_toolsPos.x && px<=s_toolsPos.x+s_toolsSize.x && py>=s_toolsPos.y && py<=s_toolsPos.y+s_toolsSize.y;
-              if (inTools && s_layoutFinger==(SDL_FingerID)-1) {
-                  if (event->type==SDL_FINGERDOWN) touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
+              // Jari yang mulai di panel = pemilik panel sampai lepas,
+              // walau geser keluar panel (scrollbar di tepi kanan dan
+              // slider gampang kepleset keluar). Jari lain tetap bisa
+              // drag elemen di layar bersamaan.
+              if (s_toolsFinger!=(SDL_FingerID)-1 && event->tfinger.fingerId==s_toolsFinger) {
                   io.MousePos=ImVec2(px,py);
                   if(event->type==SDL_FINGERDOWN) io.MouseDown[0]=true;
-                  if(event->type==SDL_FINGERUP){ io.MouseDown[0]=false; touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId)); }
+                  if(event->type==SDL_FINGERUP){ io.MouseDown[0]=false; s_toolsFinger=(SDL_FingerID)-1; touchscreen_release_owner(finger_touch_id(event->tfinger.fingerId)); }
                   ImGui_ImplSDL2_ProcessEvent(event); return;
               }
-              if(event->type==SDL_FINGERDOWN){
+              if (inTools && s_layoutFinger==(SDL_FingerID)-1) {
+                  if (event->type==SDL_FINGERDOWN) {
+                      if (s_toolsFinger!=(SDL_FingerID)-1) return; // panel sudah dipegang jari lain
+                      touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 5);
+                      s_toolsFinger=event->tfinger.fingerId;
+                      io.MousePos=ImVec2(px,py); io.MouseDown[0]=true;
+                      ImGui_ImplSDL2_ProcessEvent(event); return;
+                  }
+                  return; // motion/up tanpa down di panel: bukan gestur panel
+              }
+              if(event->type==SDL_FINGERDOWN && s_layoutFinger==(SDL_FingerID)-1){
                   for(int i=6;i>=0;i--){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
                       float dx=px-c.x, dy=py-c.y;
-                      if(dx*dx+dy*dy<=r*r*1.44f){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
+                      float er=layout_editor_radius(r)*1.15f; // hitbox ikut visual editor yang digedein
+                      if(dx*dx+dy*dy<=er*er){ touchscreen_claim_owner(finger_touch_id(event->tfinger.fingerId), 2); s_layoutSel=i; s_layoutFinger=event->tfinger.fingerId; s_layoutStartCenter=c; s_layoutStartFinger=ImVec2(px,py); break; } }
               } else if(event->type==SDL_FINGERMOTION && event->tfinger.fingerId==s_layoutFinger){
                   ImVec2 pos(s_layoutStartCenter.x+(px-s_layoutStartFinger.x), s_layoutStartCenter.y+(py-s_layoutStartFinger.y));
                   pos=layout_snap(pos,disp);
@@ -1555,40 +1582,92 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
       if (g_editButtonMode) {
         ImVec2 disp=ImGui::GetIO().DisplaySize; ImDrawList* dl=ImGui::GetForegroundDrawList();
         const char* labels[7]={"A","B","Z","Analog","Log","Settings","Pause"};
+        float sc=layout_dp_scale();
         for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; ImVec2 c; float r; layout_element_pos(disp,i,&c,&r);
+            float er=layout_editor_radius(r); // visual editor lebih gede dari HUD asli
             float op=i==3?configJoyOpacity:configLayoutOpacity[i]; if(op<0.5f)op=0.5f; // PPSSPP editor floor 50%
             int a=(int)(op*255.0f);
-            dl->AddCircleFilled(c,r,IM_COL32(20,30,50,a),48);
-            dl->AddCircle(c,r,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?5.0f:3.0f);
-            ImVec2 ts=ImGui::CalcTextSize(labels[i]); dl->AddText(ImVec2(c.x-ts.x*0.5f,c.y-ts.y*0.5f),IM_COL32(255,255,255,255),labels[i]);
-            dl->AddCircleFilled(c,4.0f,IM_COL32(255,255,255,255),16);
+            dl->AddCircleFilled(c,er,IM_COL32(20,30,50,a),48);
+            dl->AddCircle(c,er,i==s_layoutSel?IM_COL32(255,220,80,255):IM_COL32(140,190,240,255),48,i==s_layoutSel?6.0f:4.0f);
+            dl->AddCircle(c,r,IM_COL32(255,255,255,110),48,2.0f); // lingkaran dalam = ukuran asli HUD
+            float fs=er*0.55f; if(fs<18.0f*sc)fs=18.0f*sc; if(fs>30.0f*sc)fs=30.0f*sc;
+            ImFont* font=ImGui::GetFont(); ImVec2 ts=font->CalcTextSizeA(fs,1.0e9f,0.0f,labels[i]);
+            dl->AddText(font,fs,ImVec2(c.x-ts.x*0.5f,c.y-ts.y*0.5f),IM_COL32(255,255,255,255),labels[i]);
+            dl->AddCircleFilled(c,6.0f,IM_COL32(255,255,255,255),16);
         }
-        ImGui::SetNextWindowPos(s_toolsPos,ImGuiCond_FirstUseEver);
-        // Size dikunci (NoResize + AlwaysAutoResize): cuma bisa dipindah
-        // (drag title) dan minimize, yang beneran menyusut ke title+Expand.
-        if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_AlwaysAutoResize)){
-            ImGui::Dummy(ImVec2(360.0f,0.0f)); // lebar tetap, tinggi ikut isi
+        // Panel Layout Tools: lebih lebar (maks 320dp), tinggi dibatasi
+        // maks 64% layar / 360dp, isi scroll cuma lewat scrollbar
+        // (drag badan panel tidak scroll, tidak memindah window;
+        // pindah cuma drag title bar, size tetap dikunci NoResize).
+        // Header Minimize/Done nempel di atas, tidak ikut scroll.
+        float panelW=disp.x*0.36f;
+        if(panelW<240.0f*sc)panelW=240.0f*sc;
+        if(panelW>320.0f*sc)panelW=320.0f*sc;
+        if(panelW>disp.x*0.94f)panelW=disp.x*0.94f;
+        float panelH=disp.y*0.64f;
+        if(panelH>360.0f*sc)panelH=360.0f*sc;
+        float frameH=ImGui::GetFrameHeight();
+        if(s_toolsMinimized)
+            panelH=frameH*2.5f+ImGui::GetStyle().WindowPadding.y*2.0f+ImGui::GetStyle().ItemSpacing.y;
+        // Panel selalu utuh di layar biar scrollbar tidak keluar layar.
+        bool clampPos=false;
+        if(s_toolsPos.x>disp.x-panelW){ s_toolsPos.x=disp.x-panelW; clampPos=true; }
+        if(s_toolsPos.y>disp.y-panelH){ s_toolsPos.y=disp.y-panelH; clampPos=true; }
+        if(s_toolsPos.x<0){ s_toolsPos.x=0; clampPos=true; }
+        if(s_toolsPos.y<0){ s_toolsPos.y=0; clampPos=true; }
+        ImGui::SetNextWindowPos(s_toolsPos,clampPos?ImGuiCond_Always:ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowSize(ImVec2(panelW,panelH),ImGuiCond_Always);
+        if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoScrollWithMouse)){
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
-            if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize")) s_toolsMinimized=!s_toolsMinimized;
+            ImGuiStyle& style=ImGui::GetStyle();
+            // Item panel digedein: frame lebih tinggi (slider/checkbox
+            // hitbox lebih besar) dan scrollbar lebih lebar.
+            ImGui::PushStyleVar(ImGuiStyleVar_FramePadding,ImVec2(style.FramePadding.x,style.FramePadding.y*1.6f));
+            ImGui::PushStyleVar(ImGuiStyleVar_ScrollbarSize,style.ScrollbarSize*1.25f);
+            float btnH=ImGui::GetFrameHeight()*1.25f;
+            float halfW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x)*0.5f;
+            if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize",ImVec2(halfW,btnH))) s_toolsMinimized=!s_toolsMinimized;
+            ImGui::SameLine();
+            if(ImGui::Button("Done",ImVec2(halfW,btnH))){ g_editButtonMode=0; layout_save(); }
             if(!s_toolsMinimized){
-                ImGui::Text("Move: drag tombol di layar");
-                for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; if(i&&i!=4)ImGui::SameLine(); if(ImGui::Button(labels[i])) s_layoutSel=i; }
-                ImGui::Text("Selected: %s",labels[s_layoutSel]);
-                if(s_layoutSel==3&&configAnalogAutoCenter) s_layoutSel=0;
-                float* scalePtr=s_layoutSel==3?&configJoySize:&configLayoutScale[s_layoutSel];
-                float* opPtr=s_layoutSel==3?&configJoyOpacity:&configLayoutOpacity[s_layoutSel];
-                ImGui::Text("Resize"); ImGui::SetNextItemWidth(-1);
-                if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")) layout_save();
-                ImGui::Text("Opacity"); ImGui::SetNextItemWidth(-1);
-                if(slider_float("##layoutOpacity",opPtr,0.1f,1.0f,"%.2f")) layout_save();
-                bool snap=g_snapGrid!=0;
-                if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
-                ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
-                if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
-                if(ImGui::Button("Reset Layout")){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=i<3?0.59f:0.84f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
-                ImGui::SameLine();
-                if(ImGui::Button("Done")){ g_editButtonMode=0; layout_save(); }
+                // Satu-satunya jalan scroll: thumb/track scrollbar ini.
+                // drag_scroll_lerp sengaja TIDAK dipanggil di sini.
+                if(ImGui::BeginChild("##layoutScroll",ImVec2(0,0),false,ImGuiWindowFlags_AlwaysVerticalScrollbar|ImGuiWindowFlags_NoScrollWithMouse)){
+                    ImGui::TextWrapped("Move: drag tombol di layar. Lingkaran dalam = ukuran asli HUD.");
+                    if(s_layoutSel==3&&configAnalogAutoCenter) s_layoutSel=0;
+                    // Tombol pemilih elemen: grid sama lebar, hitbox gede.
+                    int visible[7], nv=0;
+                    for(int i=0;i<7;i++){ if(i==3&&configAnalogAutoCenter) continue; visible[nv++]=i; }
+                    int cols=nv<4?nv:4;
+                    float selW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x*(cols-1))/cols;
+                    float selH=ImGui::GetFrameHeight()*1.35f;
+                    for(int k=0;k<nv;k++){ int i=visible[k];
+                        if(k%cols) ImGui::SameLine();
+                        bool sel=(i==s_layoutSel);
+                        if(sel){
+                            ImGui::PushStyleColor(ImGuiCol_Button,ImVec4(0.28f,0.52f,0.80f,1.00f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonHovered,ImVec4(0.34f,0.60f,0.90f,1.00f));
+                            ImGui::PushStyleColor(ImGuiCol_ButtonActive,ImVec4(0.40f,0.68f,1.00f,1.00f));
+                        }
+                        if(ImGui::Button(labels[i],ImVec2(selW,selH))) s_layoutSel=i;
+                        if(sel) ImGui::PopStyleColor(3);
+                    }
+                    ImGui::Text("Selected: %s",labels[s_layoutSel]);
+                    float* scalePtr=s_layoutSel==3?&configJoySize:&configLayoutScale[s_layoutSel];
+                    float* opPtr=s_layoutSel==3?&configJoyOpacity:&configLayoutOpacity[s_layoutSel];
+                    ImGui::Text("Resize"); ImGui::SetNextItemWidth(-1);
+                    if(slider_float("##layoutResize",scalePtr,0.5f,3.0f,"%.2f")) layout_save();
+                    ImGui::Text("Opacity"); ImGui::SetNextItemWidth(-1);
+                    if(slider_float("##layoutOpacity",opPtr,0.1f,1.0f,"%.2f")) layout_save();
+                    bool snap=g_snapGrid!=0;
+                    if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
+                    ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
+                    if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
+                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=i<3?0.59f:0.84f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
+                }
+                ImGui::EndChild();
             }
+            ImGui::PopStyleVar(2);
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
         }
         ImGui::End();
