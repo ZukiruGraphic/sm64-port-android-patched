@@ -17,13 +17,13 @@
   requestLegacyExternalStorage is omitted: it only has effect at
     targetSdk 29 and is ignored at 34.
   debuggable=true kept to match current dev builds; set false for release.
-  No android:icon: shipped manifest had none either (default icon). Add one
-    here + res/mipmap if an icon is wanted; aapt2 link needs the resource.
+  App icon: adaptive icon (res/mipmap-anydpi-v26) + legacy mipmaps,
+    center square crop of artwork by InkBlockArt (@InkBlockArt).
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="com.zukiru.sm64port"
-    android:versionCode="21"
-    android:versionName="4.2.9"
+    android:versionCode="22"
+    android:versionName="4.3.0"
     android:installLocation="internalOnly">
 
     <uses-sdk
@@ -57,6 +57,8 @@
 
     <application
         android:label="@string/app_name"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"
         android:debuggable="false"
         android:allowBackup="true"

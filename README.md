@@ -8,7 +8,7 @@ An Android port of Super Mario 64 based on the sm64ex decompilation, with 60 FPS
 
 Get the latest APK from the [Releases](https://github.com/ZukiruGraphic/sm64-port-android-patched/releases) page.
 
-- Current version: **4.2.9**
+- Current version: **4.3.0**
 - Package: `com.zukiru.sm64port`
 - Architecture: arm64-v8a
 - Requirement: Android device plus your own US Super Mario 64 ROM (`.z64`, or a `.zip` containing a `.z64`). EU and JP ROMs are rejected.
@@ -67,3 +67,7 @@ make -j4 ARCH_APK=arm64-v8a
 - This fork adds the 60 FPS interpolation fix, custom camera, touch HUD, dialog log, minimap, hacks, shader system, and the legal baserom runtime described above.
 
 Super Mario 64 is a trademark of Nintendo. This is an unofficial fan project and is not affiliated with or endorsed by Nintendo.
+
+## Credits
+
+- App icon artwork by **InkBlockArt** (@InkBlockArt), as signed in the original artwork. The icon is a center square crop of that artwork, packaged as an Android adaptive icon.
