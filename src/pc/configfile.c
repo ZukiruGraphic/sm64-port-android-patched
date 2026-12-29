@@ -99,13 +99,14 @@ bool         configShowFps       = false; // FPS counter, default OFF, toggle di
 float        configSensH         = 1.0f;
 extern int g_snapGrid;
 extern float g_gridSize;
+static int configGrid24Migrated = 0; // migrasi sekali default grid lama 64 -> 24
 float configLayoutX[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutY[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutScale[7] = {1,1,1,1,1,1,1};
-float configLayoutOpacity[7] = {0.59f,0.59f,0.59f,0.85f,0.84f,0.84f,0.84f};
+float configLayoutOpacity[7] = {0.60f,0.60f,0.60f,0.60f,0.60f,0.60f,0.60f}; // default opacity semua elemen
 float        configAnalogSens    = 1.0f;
 float        configJoySize       = 1.0f;  // ukuran tampilan joystick
-float        configJoyOpacity    = 0.85f; // opasitas joystick
+float        configJoyOpacity    = 0.60f; // opasitas joystick (analog)
 int          configInvertY       = 0;
 int          configInvertX       = 0;
 int          configAnalogAutoCenter = 1; // 1=floating auto-hide, 0=fixed layout
@@ -145,6 +146,7 @@ static const struct ConfigOption options[] = {
     {.name = "sens_v",               .type = CONFIG_TYPE_FLOAT, .floatValue = &configSensV},
     {.name = "snap_grid", .type = CONFIG_TYPE_BOOL, .boolValue = &g_snapGrid},
     {.name = "grid_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &g_gridSize},
+    {.name = "grid_default_24_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configGrid24Migrated},
     {.name = "layout_a_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[0]},
     {.name = "layout_a_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[0]},
     {.name = "layout_b_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[1]},
@@ -319,6 +321,7 @@ void configfile_load(const char *filename) {
     if (file == NULL) {
         // Create a new config file and save defaults
         printf("Config file '%s' not found. Creating it.\n", filename);
+        configGrid24Migrated = 1; // config baru langsung default 24
         configfile_save(filename);
         return;
     }
@@ -378,6 +381,13 @@ void configfile_load(const char *filename) {
     }
 
     fclose(file);
+    // Default grid berubah 64 -> 24: config lama yang masih persis
+    // di default lama ikut pindah sekali saja; pilihan user sesudah
+    // itu (termasuk balik ke 64) tidak disentuh lagi.
+    if (!configGrid24Migrated) {
+        if (g_gridSize == 64.0f) g_gridSize = 24.0f;
+        configGrid24Migrated = 1;
+    }
     configfile_save(filename); // normalisasi SuperMario64/sm64config.txt
 }
 

@@ -83,6 +83,7 @@ extern float configJoySize, configJoyOpacity;
 static int s_layoutSel = 0; // 0=A 1=B 2=Z 3=Analog 4=Log 5=Settings 6=Pause
 static bool s_toolsMinimized = false;
 static ImVec2 s_toolsPos(24, 24), s_toolsSize(640, 640);
+static bool s_toolsWasOpen = false; // false = buka berikutnya reset ke posisi default
 static SDL_FingerID s_toolsFinger = (SDL_FingerID)-1; // jari pemilik panel Layout Tools
 static SDL_FingerID s_layoutFinger = (SDL_FingerID)-1;
 static ImVec2 s_layoutStartCenter, s_layoutStartFinger;
@@ -91,7 +92,7 @@ static float layout_dp_scale(void){ float sc=ImGui::GetIO().FontGlobalScale; ret
 // yang dilihat di editor = yang dipakai pas gameplay.
 // PPSSPP TouchControlLayoutScreen: grid origin = screen center, anchor =
 // control center, snap = center + trunc((pos-center)/grid)*grid (fmod
-// toward center, bukan round/floor). Grid dalam dp, default 64, 2..256.
+// toward center, bukan round/floor). Grid dalam dp, default 24, 2..256.
 static ImVec2 layout_snap(ImVec2 pos, ImVec2 disp){
     if(!g_snapGrid) return pos;
     float sc=layout_dp_scale(); float g=g_gridSize; if(g<2)g=2; if(g>256)g=256;
@@ -234,7 +235,7 @@ void imgui_menu_process_event(void *ev) {
         && (event->key.keysym.sym == SDLK_AC_BACK
             || event->key.keysym.sym == SDLK_ESCAPE)) {
         extern bool g_showShaderWindow;
-        { if(g_editButtonMode){ g_editButtonMode=0; s_toolsFinger=(SDL_FingerID)-1; io.MouseDown[0]=false; layout_save(); return; } }
+        { if(g_editButtonMode){ g_editButtonMode=0; s_toolsWasOpen=false; s_toolsFinger=(SDL_FingerID)-1; io.MouseDown[0]=false; layout_save(); return; } }
         if (g_showShaderWindow) { g_showShaderWindow = false; return; }
         if (g_showDialogLog) { g_showDialogLog = false; return; }
         if (g_imgui_visible) { g_imgui_visible = false; return; }
@@ -1599,13 +1600,22 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
         float frameH=ImGui::GetFrameHeight();
         if(s_toolsMinimized)
             panelH=frameH*2.5f+ImGui::GetStyle().WindowPadding.y*2.0f+ImGui::GetStyle().ItemSpacing.y;
+        // Posisi default tiap editor dibuka: tengah atas, padding
+        // atas sama persis padding atas minimap. Selama editor
+        // kebuka panel bebas dipindah drag title bar.
+        bool forcePos=false;
+        if(!s_toolsWasOpen){
+            s_toolsPos=ImVec2((disp.x-panelW)*0.5f, minimap_top_padding(disp));
+            s_toolsWasOpen=true;
+            forcePos=true;
+        }
         // Panel selalu utuh di layar biar scrollbar tidak keluar layar.
         bool clampPos=false;
         if(s_toolsPos.x>disp.x-panelW){ s_toolsPos.x=disp.x-panelW; clampPos=true; }
         if(s_toolsPos.y>disp.y-panelH){ s_toolsPos.y=disp.y-panelH; clampPos=true; }
         if(s_toolsPos.x<0){ s_toolsPos.x=0; clampPos=true; }
         if(s_toolsPos.y<0){ s_toolsPos.y=0; clampPos=true; }
-        ImGui::SetNextWindowPos(s_toolsPos,clampPos?ImGuiCond_Always:ImGuiCond_FirstUseEver);
+        ImGui::SetNextWindowPos(s_toolsPos,(forcePos||clampPos)?ImGuiCond_Always:ImGuiCond_FirstUseEver);
         ImGui::SetNextWindowSize(ImVec2(panelW,panelH),ImGuiCond_Always);
         if(ImGui::Begin("Layout Tools",NULL,ImGuiWindowFlags_NoCollapse|ImGuiWindowFlags_NoSavedSettings|ImGuiWindowFlags_NoResize|ImGuiWindowFlags_NoScrollWithMouse)){
             s_toolsPos=ImGui::GetWindowPos(); s_toolsSize=ImGui::GetWindowSize();
@@ -1617,7 +1627,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
             float halfW=(ImGui::GetContentRegionAvail().x-style.ItemSpacing.x)*0.5f;
             if(ImGui::Button(s_toolsMinimized?"Expand":"Minimize",ImVec2(halfW,btnH))) s_toolsMinimized=!s_toolsMinimized;
             ImGui::SameLine();
-            if(ImGui::Button("Done",ImVec2(halfW,btnH))){ g_editButtonMode=0; layout_save(); }
+            if(ImGui::Button("Done",ImVec2(halfW,btnH))){ g_editButtonMode=0; s_toolsWasOpen=false; layout_save(); }
             if(!s_toolsMinimized){
                 // Satu-satunya jalan scroll: thumb/track scrollbar ini.
                 // drag_scroll_lerp sengaja TIDAK dipanggil di sini.
@@ -1653,7 +1663,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                     if(ImGui::Checkbox("Snap to Grid (anchor center)",&snap)){g_snapGrid=snap?1:0;layout_save();}
                     ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
                     if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
-                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=i<3?0.59f:0.84f;} configJoySize=1;configJoyOpacity=0.85f;g_snapGrid=1;g_gridSize=64;layout_save(); }
+                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=0.60f;} configJoySize=1;configJoyOpacity=0.60f;g_snapGrid=1;g_gridSize=24;layout_save(); }
                 }
                 ImGui::EndChild();
             }
