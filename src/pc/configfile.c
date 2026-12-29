@@ -101,13 +101,16 @@ extern int g_snapGrid;
 extern float g_gridSize;
 static int configGrid24Migrated = 0; // migrasi sekali default grid lama 64 -> 24
 static int configGrid16Migrated = 0; // migrasi sekali default grid 24 -> 16
+static int configOpacityFixMigrated = 0; // migrasi sekali: balikin opacity non-aksi yg ke-force 0.60 di v4.2.7/4.2.8
 float configLayoutX[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutY[7] = {-1,-1,-1,-1,-1,-1,-1};
 float configLayoutScale[7] = {1,1,1,1,1,1,1};
-float configLayoutOpacity[7] = {0.60f,0.60f,0.60f,0.60f,0.60f,0.60f,0.60f}; // default opacity semua elemen
+// Default opacity per elemen: A/B/Z 0.60, Analog 0.85, Log/Settings/Pause 0.84.
+// 0.60 CUMA buat tombol aksi; elemen lain jangan disapu rata (bug v4.2.7).
+float configLayoutOpacity[7] = {0.60f,0.60f,0.60f,0.85f,0.84f,0.84f,0.84f};
 float        configAnalogSens    = 1.0f;
 float        configJoySize       = 1.0f;  // ukuran tampilan joystick
-float        configJoyOpacity    = 0.60f; // opasitas joystick (analog)
+float        configJoyOpacity    = 0.85f; // opasitas joystick (analog), default sendiri
 int          configInvertY       = 0;
 int          configInvertX       = 0;
 int          configAnalogAutoCenter = 1; // 1=floating auto-hide, 0=fixed layout
@@ -149,6 +152,7 @@ static const struct ConfigOption options[] = {
     {.name = "grid_size", .type = CONFIG_TYPE_FLOAT, .floatValue = &g_gridSize},
     {.name = "grid_default_24_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configGrid24Migrated},
     {.name = "grid_default_16_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configGrid16Migrated},
+    {.name = "opacity_default_fix_migrated", .type = CONFIG_TYPE_BOOL, .boolValue = &configOpacityFixMigrated},
     {.name = "layout_a_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[0]},
     {.name = "layout_a_y", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutY[0]},
     {.name = "layout_b_x", .type = CONFIG_TYPE_FLOAT, .floatValue = &configLayoutX[1]},
@@ -323,7 +327,7 @@ void configfile_load(const char *filename) {
     if (file == NULL) {
         // Create a new config file and save defaults
         printf("Config file '%s' not found. Creating it.\n", filename);
-        configGrid24Migrated = 1; configGrid16Migrated = 1; // config baru langsung default 16
+        configGrid24Migrated = 1; configGrid16Migrated = 1; configOpacityFixMigrated = 1; // config baru langsung default bener
         configfile_save(filename);
         return;
     }
@@ -397,6 +401,19 @@ void configfile_load(const char *filename) {
     if (!configGrid16Migrated) {
         if (g_gridSize == 24.0f) g_gridSize = 16.0f;
         configGrid16Migrated = 1;
+    }
+    // v4.2.7/4.2.8 nyapu default+reset opacity SEMUA elemen jadi 0.60,
+    // dan normalisasi di bawah mempersist nilai itu ke config. Sekali
+    // saja: elemen non-aksi (Analog/Log/Settings/Pause) yg persis 0.60
+    // dibalikin ke default aslinya. A/B/Z tetap 0.60 (memang default-nya).
+    // Nilai lain pilihan user tidak disentuh; sesudah flag ini nyala,
+    // 0.60 yg dipilih sengaja lewat slider dihormati selamanya.
+    if (!configOpacityFixMigrated) {
+        if (configJoyOpacity == 0.60f) configJoyOpacity = 0.85f;
+        if (configLayoutOpacity[3] == 0.60f) configLayoutOpacity[3] = 0.85f;
+        for (int i = 4; i < 7; i++)
+            if (configLayoutOpacity[i] == 0.60f) configLayoutOpacity[i] = 0.84f;
+        configOpacityFixMigrated = 1;
     }
     configfile_save(filename); // normalisasi SuperMario64/sm64config.txt
 }

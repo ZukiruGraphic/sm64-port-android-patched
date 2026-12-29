@@ -174,7 +174,7 @@ public class sm64portActivity extends SDLActivity {
     }
 
     private void writeBreadcrumb(String stage) {
-        String line = "breadcrumb version=4.2.8 stage=" + stage
+        String line = "breadcrumb version=4.2.9 stage=" + stage
             + " device=" + Build.MANUFACTURER + " " + Build.MODEL
             + " android=" + Build.VERSION.RELEASE + " sdk=" + Build.VERSION.SDK_INT
             + " time=" + System.currentTimeMillis() + "\n";

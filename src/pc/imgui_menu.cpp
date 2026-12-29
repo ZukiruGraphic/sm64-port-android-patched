@@ -1698,7 +1698,7 @@ if (ImGui::Button("Close")) { g_showShaderWindow = false; }
                     ImGui::Text("Grid Size (dp)"); ImGui::SetNextItemWidth(-1);
                     if(slider_float("##layoutGrid",&g_gridSize,2.0f,256.0f,"%.0f")) layout_save();
                     // Reset Layout TIDAK ngereset toggle Snap to Grid / nilai grid.
-                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=0.60f;} configJoySize=1;configJoyOpacity=0.60f;layout_save(); }
+                    if(ImGui::Button("Reset Layout",ImVec2(-1,btnH))){ const float defOp[7]={0.60f,0.60f,0.60f,0.85f,0.84f,0.84f,0.84f}; for(int i=0;i<7;i++){configLayoutX[i]=-1;configLayoutY[i]=-1;configLayoutScale[i]=1;configLayoutOpacity[i]=defOp[i];} configJoySize=1;configJoyOpacity=0.85f;layout_save(); }
                 }
                 ImGui::EndChild();
             }
