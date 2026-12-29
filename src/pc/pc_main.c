@@ -75,7 +75,7 @@ void sm64_breadcrumb_set(const char *stage) {
     sm64_breadcrumb[i] = 0;
     char line[320];
     int n = 0;
-    const char *p = "breadcrumb version=4.2.2 ";
+    const char *p = "breadcrumb version=4.2.3 ";
     while (p[n]) { line[n] = p[n]; n++; }
     for (size_t k = 0; sm64_breadcrumb[k] && n < (int)sizeof(line) - 2; k++) line[n++] = sm64_breadcrumb[k];
     line[n++] = '\n'; line[n] = 0;
@@ -94,7 +94,7 @@ static void sm64_crash_handler(int sig, siginfo_t *info, void *uctx) {
     if (!addr) hex[hi++] = '0';
     while (addr) { int d = addr & 0xf; hex[hi++] = d < 10 ? '0' + d : 'a' + d - 10; addr >>= 4; }
     while (hi > 0) buf[n++] = hex[--hi];
-    const char *post = " version=4.2.2 ";
+    const char *post = " version=4.2.3 ";
     for (int i = 0; post[i]; i++) buf[n++] = post[i];
     for (int i = 0; sm64_breadcrumb[i] && n < (int)sizeof(buf) - 6; i++) buf[n++] = sm64_breadcrumb[i];
     const char *tail = " ===\n";
@@ -181,7 +181,7 @@ static void fd_log_tick(double tick_ms) {
         char state[160]; fd_state(state, sizeof(state));
         char line[384];
         snprintf(line, sizeof(line),
-                 "breadcrumb version=4.2.2 t=%lld frames=%d worst=%.1fms %s parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
+                 "breadcrumb version=4.2.3 t=%lld frames=%d worst=%.1fms %s parts logic=%.1f audio=%.1f render=%.1f imgui=%.1f minimap=%.1f sleep=%.1f swap=%.1f\n",
                  (long long)time(NULL), frames, worst_ms, state,
                  fd_worst_parts[0], fd_worst_parts[1], fd_worst_parts[2],
                  fd_worst_parts[3], fd_worst_parts[4], fd_worst_parts[5],
@@ -200,7 +200,7 @@ static void fd_log_tick(double tick_ms) {
         FILE *f = fopen(path, "a");
         if (f) {
             if (!header_done) {
-                fprintf(f, "=== framedrop session version=4.2.2 (tick=logic+render(s), budget 33.3ms) ===\n");
+                fprintf(f, "=== framedrop session version=4.2.3 (tick=logic+render(s), budget 33.3ms) ===\n");
                 header_done = 1;
             }
             char shaders[256] = ""; int nsh = 0;
@@ -312,18 +312,20 @@ void produce_one_frame(void) {
 #endif
     int samples_left = audio_api->buffered();
     u32 num_audio_samples = samples_left < audio_api->get_desired_buffered() ? SAMPLES_HIGH : SAMPLES_LOW;
-    //printf("Audio samples: %d %u\n", samples_left, num_audio_samples);
     s16 audio_buffer[SAMPLES_HIGH * 2 * 2];
-    for (int i = 0; i < 2; i++) {
-        /*if (audio_cnt-- == 0) {
-            audio_cnt = 2;
-        }
-        u32 num_audio_samples = audio_cnt < 2 ? 528 : 544;*/
-        create_next_audio_buffer(audio_buffer + i * (num_audio_samples * 2), num_audio_samples);
+    /* Audio 60Hz saat 60fps nyala: satu buffer 528/544 frame (16.7ms di
+     * 32kHz) digenerate + diqueue sebelum tiap render, jadi submission
+     * nyebar 60x/detik, bukan burst 1056/1088 sekali per tick 30Hz.
+     * Total sample, tempo sequence, dan pitch tidak berubah: tiap
+     * create_next_audio_buffer tetap 4 update sequence, 8 per tick.
+     * 60fps mati: dua buffer sekaligus seperti sebelumnya (30Hz). */
+    create_next_audio_buffer(audio_buffer, num_audio_samples);
+    if (!config60Fps) {
+        create_next_audio_buffer(audio_buffer + num_audio_samples * 2, num_audio_samples);
+        audio_api->play((u8 *)audio_buffer, 2 * num_audio_samples * 4);
+    } else {
+        audio_api->play((u8 *)audio_buffer, num_audio_samples * 4);
     }
-    //printf("Audio samples before submitting: %d\n", audio_api->buffered());
-
-    audio_api->play((u8 *)audio_buffer, 2 * num_audio_samples * 4);
 #ifdef __ANDROID__
     g_perfAudioMs = fd_now_ms() - fd_audio_t0;
     { double t=fd_now_ms(); gfx_end_frame(); g_perfRenderMs += fd_now_ms()-t; }
@@ -332,10 +334,18 @@ void produce_one_frame(void) {
 #endif
 
     // 60fps = render interpolasi di antara 2 tick 30Hz, BUKAN naikin logic.
-    // game_loop + audio di atas tetep sekali per tick (1072 sample/33ms),
-    // jadi game gak double-speed dan audio gak pecah. Frame kedua ini
-    // cuma gambar ulang display list yang sama dengan matriks tengah.
+    // Logic tetap sekali per tick; audio paruh kedua digenerate di sini,
+    // 16.7ms setelah paruh pertama, jadi update/submission audio 60Hz
+    // tanpa double-speed dan tanpa pitch berubah.
     if (config60Fps) {
+#ifdef __ANDROID__
+        double fd_audio2_t0 = fd_now_ms();
+#endif
+        create_next_audio_buffer(audio_buffer + num_audio_samples * 2, num_audio_samples);
+        audio_api->play((u8 *)(audio_buffer + num_audio_samples * 2), num_audio_samples * 4);
+#ifdef __ANDROID__
+        g_perfAudioMs += fd_now_ms() - fd_audio2_t0;
+#endif
         gfx_start_frame();
         patch_interpolations();
         send_display_list(gGfxSPTask);
